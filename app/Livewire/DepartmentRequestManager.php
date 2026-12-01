@@ -77,6 +77,60 @@ class DepartmentRequestManager extends Component
         $this->isFormOpen = true;
     }
 
+    public function editRequest($id)
+    {
+        $request = $this->findScopedRequest($id, ['items.inventoryItem.unit']);
+
+        if (!$this->canEditRequest($request)) {
+            session()->flash('error', 'Only unissued Draft, Submitted, or Approved requisitions can be edited.');
+            return;
+        }
+
+        $this->resetForm();
+        $this->selectedRequestId = $request->id;
+        $this->department_id = $request->department_id;
+        $this->request_number = $request->request_number;
+        $this->request_date = $request->request_date ? $request->request_date->format('Y-m-d') : now()->format('Y-m-d');
+        $this->remarks = $request->remarks ?? '';
+        $this->formItems = $request->items->map(function ($item) {
+            return [
+                'item_id' => $item->item_id,
+                'item_name' => $item->inventoryItem->name ?? '',
+                'item_code' => $item->inventoryItem->item_code ?? '',
+                'unit' => $item->inventoryItem?->unit?->name ?? ($item->inventoryItem?->unit?->abbreviation ?? '—'),
+                'requested_qty' => (float) $item->requested_qty,
+            ];
+        })->values()->toArray();
+
+        $this->isViewModalOpen = false;
+        $this->isFormOpen = true;
+    }
+
+    protected function findScopedRequest($id, array $with = []): DepartmentStockRequest
+    {
+        $marqueeId = auth()->user()->marquee_id;
+        $branchId = auth()->user()->branch_id;
+
+        $query = DepartmentStockRequest::where('marquee_id', $marqueeId);
+        if ($branchId) {
+            $query->where('branch_id', $branchId);
+        }
+        if (!empty($with)) {
+            $query->with($with);
+        }
+
+        return $query->findOrFail($id);
+    }
+
+    protected function canEditRequest(DepartmentStockRequest $request): bool
+    {
+        if (!in_array($request->status, ['Draft', 'Submitted', 'Approved'], true)) {
+            return false;
+        }
+
+        return !$request->items()->where('issued_qty', '>', 0)->exists();
+    }
+
     public function closeCreateForm()
     {
         $this->isFormOpen = false;
@@ -173,8 +227,19 @@ class DepartmentRequestManager extends Component
         $employee = auth()->user()->employee;
         $requestedBy = $employee ? $employee->id : (\App\Models\Employee::where('marquee_id', $marqueeId)->value('id') ?? auth()->id());
 
-        // Ensure request_number does not collide on create
-        if (!$this->selectedRequestId) {
+        $isEditing = (bool) $this->selectedRequestId;
+        $existingRequest = null;
+
+        if ($isEditing) {
+            $existingRequest = $this->findScopedRequest($this->selectedRequestId);
+            if (!$this->canEditRequest($existingRequest)) {
+                session()->flash('error', 'Only unissued Draft, Submitted, or Approved requisitions can be edited.');
+                $this->isFormOpen = false;
+                $this->resetForm();
+                return;
+            }
+        } else {
+            // Ensure request_number does not collide on create
             $exists = DepartmentStockRequest::where('marquee_id', $marqueeId)
                 ->where('request_number', $this->request_number)
                 ->exists();
@@ -183,16 +248,17 @@ class DepartmentRequestManager extends Component
             }
         }
 
-        \DB::transaction(function () use ($marqueeId, $branchId, $requestedBy) {
-            if ($this->selectedRequestId) {
-                $request = DepartmentStockRequest::findOrFail($this->selectedRequestId);
-                $request->update([
+        \DB::transaction(function () use ($marqueeId, $branchId, $requestedBy, $existingRequest) {
+            if ($existingRequest) {
+                $existingRequest->update([
+                    'branch_id' => $branchId,
                     'department_id' => $this->department_id,
                     'request_date' => $this->request_date,
                     'remarks' => $this->remarks,
                     'updated_by' => auth()->id(),
                 ]);
-                $request->items()->delete();
+                $existingRequest->items()->delete();
+                $request = $existingRequest;
             } else {
                 $request = DepartmentStockRequest::create([
                     'marquee_id' => $marqueeId,
@@ -219,7 +285,10 @@ class DepartmentRequestManager extends Component
             }
         });
 
-        session()->flash('message', 'Stock request ' . $this->request_number . ' submitted successfully.');
+        session()->flash(
+            'message',
+            'Stock request ' . $this->request_number . ($isEditing ? ' updated successfully.' : ' submitted successfully.')
+        );
         $this->isFormOpen = false;
         $this->resetForm();
     }

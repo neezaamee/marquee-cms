@@ -381,5 +381,194 @@ class DepartmentManagementTest extends TestCase
             'requested_qty' => 5,
         ]);
     }
+
+    public function test_department_request_manager_renders_edit_action_and_updates_submitted_requisition()
+    {
+        $kitchen = Department::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'department_code' => 'DEPT-001',
+            'name' => 'Kitchen',
+            'department_type' => 'Kitchen Production',
+            'status' => 'Active',
+            'display_order' => 1,
+        ]);
+
+        $bakery = Department::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'department_code' => 'DEPT-002',
+            'name' => 'Bakery',
+            'department_type' => 'Kitchen Production',
+            'status' => 'Active',
+            'display_order' => 2,
+        ]);
+
+        $unit = \App\Models\InventoryUnit::create([
+            'marquee_id' => $this->marquee->id,
+            'name' => 'Kilogram',
+            'short_code' => 'kg',
+            'status' => 'Active',
+        ]);
+
+        $cat = \App\Models\InventoryCategory::create([
+            'marquee_id' => $this->marquee->id,
+            'name' => 'Kitchen Groceries',
+            'status' => 'Active',
+        ]);
+
+        $rice = InventoryItem::create([
+            'marquee_id' => $this->marquee->id,
+            'name' => 'Basmati Rice',
+            'item_code' => 'RICE-001',
+            'category_id' => $cat->id,
+            'unit_id' => $unit->id,
+            'status' => 'Active',
+        ]);
+
+        $sugar = InventoryItem::create([
+            'marquee_id' => $this->marquee->id,
+            'name' => 'White Sugar',
+            'item_code' => 'SUG-001',
+            'category_id' => $cat->id,
+            'unit_id' => $unit->id,
+            'status' => 'Active',
+        ]);
+
+        $request = DepartmentStockRequest::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'department_id' => $kitchen->id,
+            'request_number' => 'REQ-00010',
+            'request_date' => '2026-12-01',
+            'requested_by' => $this->user->id,
+            'status' => 'Submitted',
+            'remarks' => 'Initial request',
+            'created_by' => $this->user->id,
+        ]);
+
+        \App\Models\DepartmentStockRequestItem::create([
+            'department_stock_request_id' => $request->id,
+            'item_id' => $rice->id,
+            'requested_qty' => 5,
+            'approved_qty' => 5,
+        ]);
+
+        \Livewire\Livewire::actingAs($this->user)
+            ->test(\App\Livewire\DepartmentRequestManager::class)
+            ->assertSeeHtml('wire:click="editRequest(' . $request->id . ')"')
+            ->call('editRequest', $request->id)
+            ->assertSet('isFormOpen', true)
+            ->assertSet('selectedRequestId', $request->id)
+            ->assertSet('request_number', 'REQ-00010')
+            ->assertSet('department_id', $kitchen->id)
+            ->assertSet('remarks', 'Initial request')
+            ->assertCount('formItems', 1)
+            ->set('department_id', $bakery->id)
+            ->set('request_date', '2026-12-05')
+            ->set('remarks', 'Updated bakery remarks')
+            ->set('formItems.0.requested_qty', 8)
+            ->call('addQuickItem', $sugar->id, 3)
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSet('isFormOpen', false);
+
+        $this->assertDatabaseCount('department_stock_requests', 1);
+        $this->assertDatabaseHas('department_stock_requests', [
+            'id' => $request->id,
+            'request_number' => 'REQ-00010',
+            'department_id' => $bakery->id,
+            'remarks' => 'Updated bakery remarks',
+            'updated_by' => $this->user->id,
+        ]);
+
+        $request->refresh();
+        $this->assertSame('2026-12-05', $request->request_date->format('Y-m-d'));
+
+        $this->assertDatabaseHas('department_stock_request_items', [
+            'department_stock_request_id' => $request->id,
+            'item_id' => $rice->id,
+            'requested_qty' => 8,
+            'approved_qty' => 8,
+        ]);
+        $this->assertDatabaseHas('department_stock_request_items', [
+            'department_stock_request_id' => $request->id,
+            'item_id' => $sugar->id,
+            'requested_qty' => 3,
+            'approved_qty' => 3,
+        ]);
+    }
+
+    public function test_department_request_manager_blocks_editing_issued_or_cancelled_requisitions()
+    {
+        $dept = Department::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'department_code' => 'DEPT-001',
+            'name' => 'Kitchen',
+            'department_type' => 'Kitchen Production',
+            'status' => 'Active',
+            'display_order' => 1,
+        ]);
+
+        $unit = \App\Models\InventoryUnit::create([
+            'marquee_id' => $this->marquee->id,
+            'name' => 'Kilogram',
+            'short_code' => 'kg',
+            'status' => 'Active',
+        ]);
+
+        $cat = \App\Models\InventoryCategory::create([
+            'marquee_id' => $this->marquee->id,
+            'name' => 'Kitchen Groceries',
+            'status' => 'Active',
+        ]);
+
+        $item = InventoryItem::create([
+            'marquee_id' => $this->marquee->id,
+            'name' => 'Basmati Rice',
+            'item_code' => 'RICE-001',
+            'category_id' => $cat->id,
+            'unit_id' => $unit->id,
+            'status' => 'Active',
+        ]);
+
+        $issuedRequest = DepartmentStockRequest::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'department_id' => $dept->id,
+            'request_number' => 'REQ-00011',
+            'request_date' => '2026-12-01',
+            'requested_by' => $this->user->id,
+            'status' => 'Partially Issued',
+        ]);
+
+        \App\Models\DepartmentStockRequestItem::create([
+            'department_stock_request_id' => $issuedRequest->id,
+            'item_id' => $item->id,
+            'requested_qty' => 5,
+            'approved_qty' => 5,
+            'issued_qty' => 2,
+        ]);
+
+        $cancelledRequest = DepartmentStockRequest::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'department_id' => $dept->id,
+            'request_number' => 'REQ-00012',
+            'request_date' => '2026-12-01',
+            'requested_by' => $this->user->id,
+            'status' => 'Cancelled',
+        ]);
+
+        \Livewire\Livewire::actingAs($this->user)
+            ->test(\App\Livewire\DepartmentRequestManager::class)
+            ->assertDontSeeHtml('wire:click="editRequest(' . $issuedRequest->id . ')"')
+            ->assertDontSeeHtml('wire:click="editRequest(' . $cancelledRequest->id . ')"')
+            ->call('editRequest', $issuedRequest->id)
+            ->assertSet('isFormOpen', false)
+            ->call('editRequest', $cancelledRequest->id)
+            ->assertSet('isFormOpen', false);
+    }
 }
 

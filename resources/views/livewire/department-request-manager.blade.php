@@ -21,9 +21,16 @@
         </div>
     @endif
 
+    @if (session()->has('error'))
+        <div class="alert alert-danger alert-dismissible fade show mb-3" role="alert">
+            <i class="fas fa-exclamation-triangle me-1"></i>{{ session('error') }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+
     @if($isFormOpen)
         <!-- ========================================== -->
-        <!-- FULL PAGE: CREATE STOCK REQUISITION        -->
+        <!-- FULL PAGE: CREATE / EDIT STOCK REQUISITION -->
         <!-- ========================================== -->
         <form wire:submit.prevent="save">
             <div class="row mb-3">
@@ -35,10 +42,12 @@
                         <div class="ms-1">
                             <h4 class="mb-0 text-secondary d-flex align-items-center flex-wrap gap-2">
                                 <span class="fas fa-file-invoice text-primary"></span>
-                                <span>Create Stock Requisition</span>
+                                <span>{{ $selectedRequestId ? 'Edit Stock Requisition' : 'Create Stock Requisition' }}</span>
                                 <span class="badge bg-primary-subtle text-primary font-monospace fs-11">{{ $request_number }}</span>
                             </h4>
-                            <div class="text-muted fs-11 mt-1">Submit internal store stock requisition for department operations</div>
+                            <div class="text-muted fs-11 mt-1">
+                                {{ $selectedRequestId ? 'Update internal store stock requisition details and requested items' : 'Submit internal store stock requisition for department operations' }}
+                            </div>
                         </div>
                     </div>
                     <div class="d-flex gap-2">
@@ -47,10 +56,10 @@
                         </button>
                         <button type="submit" wire:click="save" wire:loading.attr="disabled" class="btn btn-primary btn-sm">
                             <span wire:loading.remove wire:target="save">
-                                <i class="fas fa-paper-plane me-1"></i>Submit Requisition
+                                <i class="fas {{ $selectedRequestId ? 'fa-save' : 'fa-paper-plane' }} me-1"></i>{{ $selectedRequestId ? 'Update Requisition' : 'Submit Requisition' }}
                             </span>
                             <span wire:loading wire:target="save">
-                                <i class="fas fa-spinner fa-spin me-1"></i>Submitting...
+                                <i class="fas fa-spinner fa-spin me-1"></i>{{ $selectedRequestId ? 'Updating...' : 'Submitting...' }}
                             </span>
                         </button>
                     </div>
@@ -675,10 +684,10 @@
                         </button>
                         <button type="submit" wire:click="save" wire:loading.attr="disabled" class="btn btn-primary btn-sm">
                             <span wire:loading.remove wire:target="save">
-                                <i class="fas fa-paper-plane me-1"></i>Submit Stock Requisition
+                                <i class="fas {{ $selectedRequestId ? 'fa-save' : 'fa-paper-plane' }} me-1"></i>{{ $selectedRequestId ? 'Update Stock Requisition' : 'Submit Stock Requisition' }}
                             </span>
                             <span wire:loading wire:target="save">
-                                <i class="fas fa-spinner fa-spin me-1"></i>Submitting...
+                                <i class="fas fa-spinner fa-spin me-1"></i>{{ $selectedRequestId ? 'Updating...' : 'Submitting...' }}
                             </span>
                         </button>
                     </div>
@@ -765,10 +774,15 @@
                                                     {{ $req->status }}
                                                 </span>
                                             </td>
-                                            <td class="text-end px-3">
+                                            <td class="text-end px-3 text-nowrap">
                                                 <button wire:click="viewDetails({{ $req->id }})" class="btn btn-outline-info btn-xs me-1">
                                                     <span class="fas fa-eye"></span> View
                                                 </button>
+                                                @if(in_array($req->status, ['Draft', 'Submitted', 'Approved'], true) && (float) $req->items->sum('issued_qty') <= 0)
+                                                    <button wire:click="editRequest({{ $req->id }})" class="btn btn-outline-primary btn-xs me-1">
+                                                        <span class="fas fa-edit"></span> Edit
+                                                    </button>
+                                                @endif
                                                 @if($req->status === 'Submitted')
                                                     <button wire:click="cancelRequest({{ $req->id }})" class="btn btn-outline-danger btn-xs">
                                                         Cancel
