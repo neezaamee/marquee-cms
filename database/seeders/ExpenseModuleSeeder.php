@@ -120,6 +120,7 @@ class ExpenseModuleSeeder extends Seeder
 
                 $catElec = null;
                 $catMaint = null;
+                $catPromo = null;
 
                 foreach ($categoriesData as $cData) {
                     $acc = Account::where('marquee_id', $marquee->id)->where('account_code', $cData['gl_code'])->first();
@@ -141,6 +142,9 @@ class ExpenseModuleSeeder extends Seeder
                     }
                     if ($cData['code'] === 'PAINT') {
                         $catMaint = $createdCat;
+                    }
+                    if ($cData['code'] === 'MISC_GEN') {
+                        $catPromo = $createdCat;
                     }
                 }
 

@@ -425,6 +425,9 @@ class BackupService
      */
     public function restoreBackup(string $filePath, ?int $userId = null): bool
     {
+        @set_time_limit(0);
+        @ini_set('memory_limit', '512M');
+
         $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
         $tempExtractDir = storage_path('app/backups/temp_restore_' . time());
         $sqlPath = null;
