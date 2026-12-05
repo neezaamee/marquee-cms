@@ -136,7 +136,7 @@ class InventoryService
             ->first();
 
         if (!$settings) {
-            // Find default pre-seeded accounts
+            // Find default pre-seeded accounts (or single leaf sub-accounts if 1004/2001 are parents)
             $inventoryAccount = Account::withoutGlobalScope('tenant')
                 ->where('marquee_id', $marqueeId)
                 ->where('account_code', '1004') // Pre-seeded Inventory Asset
@@ -147,16 +147,152 @@ class InventoryService
                 ->where('account_code', '2001') // Pre-seeded Accounts Payable
                 ->first();
 
+            $resolvedAssetId = $this->resolvePostingAccountId($marqueeId, $inventoryAccount?->id, '1004') ?? $inventoryAccount?->id;
+            $resolvedPayableId = $this->resolvePostingAccountId($marqueeId, $payableAccount?->id, '2001') ?? $payableAccount?->id;
+
             $settings = InventorySetting::withoutGlobalScope('tenant')->firstOrCreate(
                 ['marquee_id' => $marqueeId],
                 [
-                    'inventory_asset_account_id' => $inventoryAccount?->id,
-                    'accounts_payable_account_id' => $payableAccount?->id,
+                    'inventory_asset_account_id' => $resolvedAssetId,
+                    'accounts_payable_account_id' => $resolvedPayableId,
                 ]
             );
         }
 
         return $settings;
+    }
+
+    /**
+     * Resolve a postable leaf GL account ID for a configured account.
+     * If the configured account has sub-accounts, resolve an unambiguous active leaf child
+     * (preferring a supplier match, or a single active leaf sub-account).
+     */
+    public function resolvePostingAccountId(
+        int $marqueeId,
+        ?int $configuredAccountId,
+        string $fallbackCode,
+        ?string $preferredName = null,
+        ?string $preferredCode = null
+    ): ?int {
+        $account = null;
+
+        if ($configuredAccountId) {
+            $account = Account::withoutGlobalScope('tenant')
+                ->where('marquee_id', $marqueeId)
+                ->find($configuredAccountId);
+        }
+
+        if (!$account) {
+            $account = Account::withoutGlobalScope('tenant')
+                ->where('marquee_id', $marqueeId)
+                ->where('account_code', $fallbackCode)
+                ->first();
+        }
+
+        if (!$account) {
+            return null;
+        }
+
+        if (!$account->children()->exists()) {
+            return (int) $account->id;
+        }
+
+        $leafAccounts = $this->collectActiveLeafDescendants($account);
+
+        if ($leafAccounts->isEmpty()) {
+            return null;
+        }
+
+        // Prefer an exact match by supplier code or name if sub-accounts are per-supplier
+        $normCode = $preferredCode ? strtolower(trim($preferredCode)) : null;
+        $normName = $preferredName ? strtolower(trim($preferredName)) : null;
+
+        if ($normCode || $normName) {
+            $exactMatches = $leafAccounts->filter(function (Account $leaf) use ($normCode, $normName) {
+                $leafCode = strtolower(trim((string) $leaf->account_code));
+                $leafName = strtolower(trim((string) $leaf->name));
+
+                return ($normCode && $leafCode === $normCode)
+                    || ($normName && $leafName === $normName);
+            });
+
+            if ($exactMatches->count() === 1) {
+                return (int) $exactMatches->first()->id;
+            }
+        }
+
+        // Safe auto-resolution when only a single active sub-account exists
+        if ($leafAccounts->count() === 1) {
+            return (int) $leafAccounts->first()->id;
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolve a required postable leaf GL account ID or throw an actionable configuration error.
+     */
+    public function requirePostingAccountId(
+        int $marqueeId,
+        ?int $configuredAccountId,
+        string $fallbackCode,
+        string $label,
+        ?string $preferredName = null,
+        ?string $preferredCode = null
+    ): int {
+        $resolvedId = $this->resolvePostingAccountId(
+            $marqueeId,
+            $configuredAccountId,
+            $fallbackCode,
+            $preferredName,
+            $preferredCode
+        );
+
+        if ($resolvedId) {
+            return $resolvedId;
+        }
+
+        $parent = $configuredAccountId
+            ? Account::withoutGlobalScope('tenant')->where('marquee_id', $marqueeId)->find($configuredAccountId)
+            : Account::withoutGlobalScope('tenant')->where('marquee_id', $marqueeId)->where('account_code', $fallbackCode)->first();
+
+        if ($parent && $parent->children()->exists()) {
+            $suffix = $preferredName ? " or create a matching sub-account for '{$preferredName}'" : '';
+            throw new \InvalidArgumentException(
+                "Cannot post directly to header/parent account '{$parent->name}' ({$parent->account_code}). "
+                . "Please select a leaf {$label} sub-account in Inventory Settings > Account Mappings{$suffix}."
+            );
+        }
+
+        throw new \InvalidArgumentException("Account mappings for {$label} are not configured in Inventory Settings.");
+    }
+
+    /**
+     * Collect all active leaf descendant accounts under a parent account.
+     */
+    protected function collectActiveLeafDescendants(Account $parent, array &$visited = []): \Illuminate\Support\Collection
+    {
+        $leaves = collect();
+        $children = Account::withoutGlobalScope('tenant')
+            ->where('marquee_id', $parent->marquee_id)
+            ->where('parent_id', $parent->id)
+            ->orderBy('account_code')
+            ->get();
+
+        foreach ($children as $child) {
+            if (in_array($child->id, $visited, true)) {
+                continue;
+            }
+            $visited[] = $child->id;
+
+            if ($child->children()->exists()) {
+                $leaves = $leaves->merge($this->collectActiveLeafDescendants($child, $visited));
+            } elseif ($child->is_active) {
+                $leaves->push($child);
+            }
+        }
+
+        return $leaves;
     }
 
     /**

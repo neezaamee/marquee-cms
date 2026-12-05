@@ -14,6 +14,19 @@
                         </div>
                     @endif
 
+                    @if(!empty($parentAccountWarnings))
+                        <div class="alert alert-warning border-2 mb-3" role="alert">
+                            <div class="d-flex align-items-start">
+                                <span class="fas fa-exclamation-triangle text-warning me-2 mt-1"></span>
+                                <div class="fs-10">
+                                    @foreach($parentAccountWarnings as $warning)
+                                        <div>{{ $warning }}</div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        </div>
+                    @endif
+
                     <form wire:submit.prevent="save">
                         <div class="mb-4 bg-light border p-3 rounded">
                             <h6 class="fw-bold mb-2">Double-Entry Accounting Mappings</h6>

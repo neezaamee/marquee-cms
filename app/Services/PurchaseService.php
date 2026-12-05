@@ -166,15 +166,24 @@ class PurchaseService
             }
 
             $marqueeId = $invoice->marquee_id;
+            $invoice->loadMissing('supplier');
 
-            // 1. Fetch configurable settings
+            // 1. Fetch configurable settings and resolve postable leaf accounts
             $settings = $this->inventoryService->getOrCreateSettings($marqueeId);
-            $assetAccId = $settings->inventory_asset_account_id;
-            $payableAccId = $settings->accounts_payable_account_id;
-
-            if (!$assetAccId || !$payableAccId) {
-                throw new InvalidArgumentException("Account mappings are not configured in Inventory Settings.");
-            }
+            $assetAccId = $this->inventoryService->requirePostingAccountId(
+                $marqueeId,
+                $settings->inventory_asset_account_id,
+                '1004',
+                'Inventory Asset'
+            );
+            $payableAccId = $this->inventoryService->requirePostingAccountId(
+                $marqueeId,
+                $settings->accounts_payable_account_id,
+                '2001',
+                'Accounts Payable',
+                $invoice->supplier?->name,
+                $invoice->supplier?->supplier_code
+            );
 
             // 2. Build double-entry Journal Voucher
             $header = [
@@ -301,15 +310,24 @@ class PurchaseService
             }
 
             $marqueeId = $return->marquee_id;
+            $return->loadMissing('supplier');
 
-            // 1. Fetch settings
+            // 1. Fetch settings and resolve postable leaf accounts
             $settings = $this->inventoryService->getOrCreateSettings($marqueeId);
-            $assetAccId = $settings->inventory_asset_account_id;
-            $payableAccId = $settings->accounts_payable_account_id;
-
-            if (!$assetAccId || !$payableAccId) {
-                throw new InvalidArgumentException("Account mappings are not configured in Inventory Settings.");
-            }
+            $assetAccId = $this->inventoryService->requirePostingAccountId(
+                $marqueeId,
+                $settings->inventory_asset_account_id,
+                '1004',
+                'Inventory Asset'
+            );
+            $payableAccId = $this->inventoryService->requirePostingAccountId(
+                $marqueeId,
+                $settings->accounts_payable_account_id,
+                '2001',
+                'Accounts Payable',
+                $return->supplier?->name,
+                $return->supplier?->supplier_code
+            );
 
             // 2. Build double-entry Journal Voucher
             $header = [

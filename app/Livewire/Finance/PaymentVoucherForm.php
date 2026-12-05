@@ -242,27 +242,37 @@ class PaymentVoucherForm extends Component
             return null;
         }
 
-        // 1. Check InventorySetting mapped accounts_payable_account_id
+        $inventoryService = app(\App\Services\InventoryService::class);
+
+        // 1. Check InventorySetting mapped accounts_payable_account_id (resolving leaf if parent)
         $invSetting = \App\Models\InventorySetting::withoutGlobalScope('tenant')->where('marquee_id', $marqueeId)->first();
         if ($invSetting && $invSetting->accounts_payable_account_id) {
-            $this->ensureDebitAccountLoaded((int) $invSetting->accounts_payable_account_id, $marqueeId);
-            return (int) $invSetting->accounts_payable_account_id;
+            $resolvedId = $inventoryService->resolvePostingAccountId($marqueeId, (int) $invSetting->accounts_payable_account_id, '2001');
+            if ($resolvedId) {
+                $this->ensureDebitAccountLoaded($resolvedId, $marqueeId);
+                return $resolvedId;
+            }
         }
 
-        // 2. Check standard account code 2001 (Accounts Payable)
+        // 2. Check standard account code 2001 (Accounts Payable) or its single leaf sub-account
         $apAccount = Account::withoutGlobalScope('tenant')
             ->where('marquee_id', $marqueeId)
             ->where('account_code', '2001')
             ->first();
         if ($apAccount) {
-            $this->ensureDebitAccountLoaded((int) $apAccount->id, $marqueeId);
-            return (int) $apAccount->id;
+            $resolvedId = $inventoryService->resolvePostingAccountId($marqueeId, (int) $apAccount->id, '2001');
+            if ($resolvedId) {
+                $this->ensureDebitAccountLoaded($resolvedId, $marqueeId);
+                return $resolvedId;
+            }
         }
 
-        // 3. Fallback: Search by name 'Accounts Payable' or Liability with 'Payable'
+        // 3. Fallback: Search leaf Liability account by name 'Accounts Payable' or 'Payable'
         $fallback = Account::withoutGlobalScope('tenant')
             ->where('marquee_id', $marqueeId)
             ->where('nature', 'Liability')
+            ->whereDoesntHave('children')
+            ->where('is_active', true)
             ->where(function ($q) {
                 $q->where('name', 'like', '%Accounts Payable%')
                   ->orWhere('name', 'like', '%Payable%')

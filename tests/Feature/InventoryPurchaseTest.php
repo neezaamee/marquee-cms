@@ -1096,5 +1096,144 @@ class InventoryPurchaseTest extends TestCase
             ->assertSet('selectedItemId', '')
             ->assertDispatched('item-catalog-reset');
     }
+
+    /** @test */
+    public function test_posting_purchase_invoice_resolves_leaf_sub_account_when_accounts_payable_2001_has_children()
+    {
+        $this->actingAs($this->user);
+
+        // Initialize default InventorySetting (mapped to 1004 & 2001)
+        $settings = $this->inventoryService->getOrCreateSettings($this->marquee->id);
+
+        $parentAp = Account::where('marquee_id', $this->marquee->id)
+            ->where('account_code', '2001')
+            ->firstOrFail();
+
+        // Create a single child sub-account under 2001 (making 2001 a parent/header account)
+        $subAp = Account::create([
+            'marquee_id' => $this->marquee->id,
+            'account_code' => '2001-01',
+            'name' => 'Trade Creditors',
+            'parent_id' => $parentAp->id,
+            'account_type_id' => $parentAp->account_type_id,
+            'nature' => 'Liability',
+            'is_active' => true,
+            'system_generated' => false,
+        ]);
+
+        $supplier = Supplier::create([
+            'marquee_id' => $this->marquee->id,
+            'supplier_code' => 'SUP-9001',
+            'name' => 'Metro Cash & Carry',
+            'mobile_number' => '0300-1112233',
+            'status' => 'Active',
+        ]);
+
+        $item = $this->createTestItem();
+
+        $invoice = PurchaseInvoice::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'supplier_id' => $supplier->id,
+            'invoice_number' => 'PINV-SUB-0001',
+            'purchase_date' => '2026-06-25',
+            'status' => 'Draft',
+            'gross_amount' => 5000.00,
+            'discount' => 0.00,
+            'tax' => 0.00,
+            'net_amount' => 5000.00,
+        ]);
+
+        $invoice->details()->create([
+            'item_id' => $item->id,
+            'quantity' => 5,
+            'unit_cost' => 1000.00,
+            'amount' => 5000.00,
+        ]);
+
+        // Even though InventorySettings still points to 2001, single leaf sub-account 2001-01 is resolved
+        $posted = $this->purchaseService->postPurchaseInvoice($invoice->id);
+        $this->assertEquals('Posted', $posted->status);
+        $this->assertEquals($subAp->id, $posted->journalVoucher->items->firstWhere('credit', '>', 0)->account_id);
+
+        // Add a second child sub-account matching a specific supplier name
+        $supplierSubAp = Account::create([
+            'marquee_id' => $this->marquee->id,
+            'account_code' => '2001-02',
+            'name' => 'Metro Cash & Carry',
+            'parent_id' => $parentAp->id,
+            'account_type_id' => $parentAp->account_type_id,
+            'nature' => 'Liability',
+            'is_active' => true,
+            'system_generated' => false,
+        ]);
+
+        $invoice2 = PurchaseInvoice::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'supplier_id' => $supplier->id,
+            'invoice_number' => 'PINV-SUB-0002',
+            'purchase_date' => '2026-06-26',
+            'status' => 'Draft',
+            'gross_amount' => 3000.00,
+            'discount' => 0.00,
+            'tax' => 0.00,
+            'net_amount' => 3000.00,
+        ]);
+
+        $invoice2->details()->create([
+            'item_id' => $item->id,
+            'quantity' => 3,
+            'unit_cost' => 1000.00,
+            'amount' => 3000.00,
+        ]);
+
+        // Resolves to supplier's matching sub-account 2001-02
+        $posted2 = $this->purchaseService->postPurchaseInvoice($invoice2->id);
+        $this->assertEquals('Posted', $posted2->status);
+        $this->assertEquals($supplierSubAp->id, $posted2->journalVoucher->items->firstWhere('credit', '>', 0)->account_id);
+
+        // An unmatched supplier when multiple sub-accounts exist requires Inventory Settings mapping
+        $otherSupplier = Supplier::create([
+            'marquee_id' => $this->marquee->id,
+            'supplier_code' => 'SUP-9002',
+            'name' => 'Unmapped Supplier',
+            'mobile_number' => '0300-4445566',
+            'status' => 'Active',
+        ]);
+
+        $invoice3 = PurchaseInvoice::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'supplier_id' => $otherSupplier->id,
+            'invoice_number' => 'PINV-SUB-0003',
+            'purchase_date' => '2026-06-27',
+            'status' => 'Draft',
+            'gross_amount' => 2000.00,
+            'discount' => 0.00,
+            'tax' => 0.00,
+            'net_amount' => 2000.00,
+        ]);
+
+        $invoice3->details()->create([
+            'item_id' => $item->id,
+            'quantity' => 2,
+            'unit_cost' => 1000.00,
+            'amount' => 2000.00,
+        ]);
+
+        try {
+            $this->purchaseService->postPurchaseInvoice($invoice3->id);
+            $this->fail('Expected InvalidArgumentException when multiple AP sub-accounts exist without Inventory Settings mapping.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('Inventory Settings > Account Mappings', $e->getMessage());
+        }
+
+        // Updating Inventory Settings to a leaf sub-account allows posting
+        $settings->update(['accounts_payable_account_id' => $subAp->id]);
+        $posted3 = $this->purchaseService->postPurchaseInvoice($invoice3->id);
+        $this->assertEquals('Posted', $posted3->status);
+        $this->assertEquals($subAp->id, $posted3->journalVoucher->items->firstWhere('credit', '>', 0)->account_id);
+    }
 }
 
