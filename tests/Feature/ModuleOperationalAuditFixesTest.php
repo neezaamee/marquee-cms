@@ -367,6 +367,45 @@ class ModuleOperationalAuditFixesTest extends TestCase
     }
 
     /** @test */
+    public function test_chart_of_accounts_edit_renders_and_reparents_user_account_without_error()
+    {
+        $this->actingAs($this->owner);
+
+        $liabilities = \App\Models\Account::where('marquee_id', $this->marquee->id)->where('account_code', '2000')->firstOrFail();
+        $accountsPayable = \App\Models\Account::where('marquee_id', $this->marquee->id)->where('account_code', '2001')->firstOrFail();
+
+        $childAp = \App\Models\Account::create([
+            'marquee_id' => $this->marquee->id,
+            'account_code' => '2001-01',
+            'name' => 'Vendor Sub Account',
+            'parent_id' => $accountsPayable->id,
+            'account_type_id' => $accountsPayable->account_type_id,
+            'nature' => 'Liability',
+            'is_active' => true,
+            'system_generated' => false,
+        ]);
+
+        // Editing user-created child account renders without "Class Account not found" and allows re-parenting
+        Livewire::test(\App\Livewire\Finance\ChartOfAccounts::class)
+            ->call('edit', $childAp->id)
+            ->assertStatus(200)
+            ->assertSet('isFormOpen', true)
+            ->assertSet('isSystemGenerated', false)
+            ->set('parent_id', $liabilities->id)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertEquals($liabilities->id, $childAp->fresh()->parent_id);
+
+        // Editing system-generated account sets isSystemGenerated and shows protection warning
+        Livewire::test(\App\Livewire\Finance\ChartOfAccounts::class)
+            ->call('edit', $accountsPayable->id)
+            ->assertStatus(200)
+            ->assertSet('isSystemGenerated', true)
+            ->assertSee('This is a system-generated account.');
+    }
+
+    /** @test */
     public function test_vendor_service_manager_populates_service_provider_dropdown_and_saves_service()
     {
         $this->actingAs($this->owner);

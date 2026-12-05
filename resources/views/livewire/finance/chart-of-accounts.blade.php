@@ -39,7 +39,7 @@
                         <div class="row g-3">
                             <div class="col-md-3">
                                 <label class="form-label" for="acc_code">Account Code</label>
-                                <input wire:model="account_code" type="text" class="form-control form-control-sm @error('account_code') is-invalid @enderror" id="acc_code" placeholder="e.g. 1001" {{ $editId && Account::find($editId)?->system_generated ? 'disabled' : '' }}>
+                                <input wire:model="account_code" type="text" class="form-control form-control-sm @error('account_code') is-invalid @enderror" id="acc_code" placeholder="e.g. 1001" {{ $isSystemGenerated ? 'disabled' : '' }}>
                                 @error('account_code') <div class="invalid-feedback">{{ $message }}</div> @enderror
                             </div>
 
@@ -51,7 +51,7 @@
 
                             <div class="col-md-4">
                                 <label class="form-label" for="acc_parent">Parent Account</label>
-                                <select wire:model="parent_id" class="form-select form-select-sm @error('parent_id') is-invalid @enderror" id="acc_parent" {{ $editId && Account::find($editId)?->system_generated ? 'disabled' : '' }}>
+                                <select wire:model="parent_id" class="form-select form-select-sm @error('parent_id') is-invalid @enderror" id="acc_parent" {{ $isSystemGenerated ? 'disabled' : '' }}>
                                     <option value="">No Parent (Root Account)</option>
                                     @foreach($potentialParents as $parent)
                                         <option value="{{ $parent->id }}">[{{ $parent->account_code }}] {{ $parent->name }}</option>
@@ -62,7 +62,7 @@
 
                             <div class="col-md-4">
                                 <label class="form-label" for="acc_type">Account Type</label>
-                                <select wire:model="account_type_id" class="form-select form-select-sm @error('account_type_id') is-invalid @enderror" id="acc_type" {{ $editId && Account::find($editId)?->system_generated ? 'disabled' : '' }}>
+                                <select wire:model="account_type_id" class="form-select form-select-sm @error('account_type_id') is-invalid @enderror" id="acc_type" {{ $isSystemGenerated ? 'disabled' : '' }}>
                                     <option value="">Select Account Type</option>
                                     @foreach($accountTypes as $type)
                                         <option value="{{ $type->id }}">{{ $type->name }} ({{ $type->nature }})</option>
@@ -86,7 +86,7 @@
                                 </div>
                             </div>
 
-                            @if($editId && Account::find($editId)?->system_generated)
+                            @if($isSystemGenerated)
                                 <div class="col-12">
                                     <div class="alert alert-warning py-2 mb-0 fs-11" role="alert">
                                         <span class="fas fa-exclamation-triangle me-1"></span>

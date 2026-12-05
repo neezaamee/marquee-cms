@@ -19,6 +19,7 @@ class ChartOfAccounts extends Component
     public $is_active = true;
 
     public $editId = null;
+    public $isSystemGenerated = false;
     public $isFormOpen = false;
 
     public function getMarqueeId(): ?int
@@ -72,6 +73,7 @@ class ChartOfAccounts extends Component
         $this->description = '';
         $this->is_active = true;
         $this->editId = null;
+        $this->isSystemGenerated = false;
         $this->resetErrorBag();
     }
 
@@ -138,6 +140,7 @@ class ChartOfAccounts extends Component
         $this->account_type_id = $account->account_type_id;
         $this->description = $account->description;
         $this->is_active = $account->is_active;
+        $this->isSystemGenerated = (bool) $account->system_generated;
         $this->isFormOpen = true;
     }
 
