@@ -147,6 +147,36 @@ class CustomerProfile extends Component
         session()->flash('success_crm', 'Communication log entry added.');
     }
 
+    public function sendBalanceReminderOnWhatsapp()
+    {
+        $user = auth()->user();
+        abort_unless($user && ($user->isSuperAdmin() || $user->hasAccessToMarquee($this->customer->marquee_id)), 403, 'Unauthorized.');
+
+        $marqueeId = (int) ($this->customer->marquee_id ?: $user->getActiveMarqueeId());
+        $result = app(\App\Services\WhatsappService::class)->sendCustomerBalanceReminder($this->customer, $marqueeId, $user->id);
+
+        CustomerCommunicationLog::create([
+            'customer_id' => $this->customer->id,
+            'communication_medium' => 'WhatsApp',
+            'subject' => 'Outstanding Balance Reminder',
+            'content' => 'Dispatched balance summary (Rs. ' . number_format((float) ($this->customer->outstanding_balance ?? 0), 2) . ') via ' . $result['mode'] . '.',
+            'status' => $result['success'] ? 'sent' : 'failed',
+        ]);
+
+        if ($result['mode'] === 'cloud_api') {
+            if ($result['success']) {
+                session()->flash('success_crm', 'Balance statement sent directly via WhatsApp Cloud API.');
+            } else {
+                $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+                session()->flash('error_crm', 'Cloud API failed (' . ($result['error'] ?? 'Error') . '); opened WhatsApp link instead.');
+            }
+            return;
+        }
+
+        $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+        session()->flash('success_crm', 'WhatsApp balance reminder opened.');
+    }
+
     public function render()
     {
         $bookings = $this->customer->bookings()

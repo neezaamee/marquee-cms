@@ -55,6 +55,34 @@ Route::get('public/storage/{path}', function ($path) {
     return redirect('storage/' . $path, 301);
 })->where('path', '.*');
 
+// Public Temporary Signed PDF Download Routes (for WhatsApp sharing without requiring login)
+Route::middleware('signed')->group(function () {
+    Route::get('share/quotations/{quotation}/pdf', function (\App\Models\Quotation $quotation) {
+        $quotation->load(['marquee', 'branch', 'eventType', 'hall', 'halls', 'slot', 'package', 'menuItems', 'extraServices', 'creator']);
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('quotations.pdf', compact('quotation'))
+            ->setPaper('a4', 'portrait');
+        return $pdf->stream('Quotation_' . $quotation->quotation_number . '.pdf');
+    })->name('quotations.signed-pdf');
+
+    Route::get('share/bookings/{booking}/pdf', function (\App\Models\Booking $booking) {
+        $booking->load(['customer', 'hall', 'halls', 'slot', 'package', 'eventType', 'extraServices', 'menuItems', 'branch', 'marquee', 'hall.branch', 'payments', 'finalBill.extraServices', 'vendorSales.service', 'vendorSales.vendor']);
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('bookings.pdf', compact('booking'))
+            ->setPaper('a4', 'portrait');
+        return $pdf->stream('Booking_Invoice_' . $booking->booking_number . '.pdf');
+    })->name('bookings.signed-pdf');
+
+    Route::get('share/payments/{payment}/pdf', function (\App\Models\BookingPayment $payment) {
+        $booking = $payment->booking;
+        if ($booking) {
+            $booking->load(['customer', 'hall', 'halls', 'slot', 'branch', 'marquee', 'finalBill']);
+        }
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('bookings.receipt-pdf', compact('payment', 'booking'))
+            ->setPaper('a4', 'portrait');
+        $payNo = $payment->payment_number ?: ('PAY-' . $payment->id);
+        return $pdf->stream('Payment_Receipt_' . $payNo . '.pdf');
+    })->name('payments.signed-pdf');
+});
+
 // Authentication Guest Routes
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');
@@ -840,6 +868,7 @@ Route::middleware(['auth', 'user.active'])->group(function () {
     Route::get('admin/synthetic-data', \App\Livewire\SuperAdmin\DemoDataGenerator::class)->name('super-admin.synthetic-data');
     Route::get('admin/migrations', \App\Livewire\SuperAdmin\MigrationManager::class)->name('super-admin.migrations');
     Route::get('settings/default-data', \App\Livewire\Owner\TenantDefaultManager::class)->name('owner.default-data');
+    Route::get('settings/whatsapp', \App\Livewire\Settings\WhatsappSettings::class)->name('settings.whatsapp');
 
     // =========================================================================
     // SUPPORT & HELP CENTER MODULE

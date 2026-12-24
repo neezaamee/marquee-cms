@@ -648,6 +648,9 @@
                                                             <a href="{{ route('bookings.payment-receipt', $payment->id) }}" target="_blank" class="btn btn-falcon-default btn-xs" title="Print Receipt">
                                                                 <span class="fas fa-print"></span>
                                                             </a>
+                                                            <button wire:click="sendPaymentReceiptOnWhatsapp({{ $payment->id }})" type="button" class="btn btn-falcon-default btn-xs" title="Send Payment Receipt via WhatsApp">
+                                                                <span class="fab fa-whatsapp text-success"></span>
+                                                            </button>
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -1019,6 +1022,14 @@
                                 <span class="badge bg-dark text-white ms-1 fs-11">V{{ $booking->kitchen_print_version }}</span>
                             @endif
                         </button>
+                        <button wire:click="sendInvoiceOnWhatsapp" class="btn btn-falcon-success btn-sm w-100 mt-2 fw-bold" type="button">
+                            <span class="fab fa-whatsapp me-1"></span> Send Invoice (WhatsApp)
+                        </button>
+                        @if($booking->balance_due > 0)
+                            <button wire:click="sendBalanceReminderOnWhatsapp" class="btn btn-falcon-default btn-sm w-100 mt-1 text-success fw-bold" type="button">
+                                <span class="fab fa-whatsapp me-1"></span> Share Balance Reminder
+                            </button>
+                        @endif
                         <hr class="my-2" />
 
                         <!-- Prepare Final Bill Button -->

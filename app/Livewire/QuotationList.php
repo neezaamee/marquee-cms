@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Models\Branch;
 use App\Models\Quotation;
 use App\Services\QuotationService;
+use App\Services\WhatsappService;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -89,6 +90,34 @@ class QuotationList extends Component
         $number = $quotation->quotation_number;
         $quotation->delete();
         session()->flash('success', "Quotation #{$number} moved to trash.");
+    }
+
+    public function sendWhatsapp(int $id)
+    {
+        $user = auth()->user();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->isBusinessOwner() || $user->hasPermission('view_bookings')),
+            403
+        );
+
+        $quotation = $this->findScopedQuotation($id);
+        $result = app(WhatsappService::class)->sendQuotation($quotation, $user->id);
+
+        if ($result['mode'] === 'cloud_api') {
+            if ($result['success']) {
+                if ($quotation->status === Quotation::STATUS_DRAFT) {
+                    app(QuotationService::class)->updateStatus($quotation, Quotation::STATUS_SENT, $user->id);
+                }
+                session()->flash('success', "Quotation #{$quotation->quotation_number} PDF sent via WhatsApp Cloud API.");
+            } else {
+                $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+                session()->flash('error', 'Cloud API failed (' . ($result['error'] ?? 'Error') . '); opened WhatsApp link instead.');
+            }
+            return;
+        }
+
+        $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+        session()->flash('success', "WhatsApp message opened for Quotation #{$quotation->quotation_number}.");
     }
 
     public function resetFilters()

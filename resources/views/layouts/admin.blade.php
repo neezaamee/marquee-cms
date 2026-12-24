@@ -321,6 +321,16 @@
     </script>
 
     <script src="{{ asset('vendors/sortablejs/Sortable.min.js') }}"></script>
+    <script>
+      document.addEventListener('livewire:init', () => {
+        Livewire.on('open-whatsapp-window', (data) => {
+          const url = Array.isArray(data) ? data[0]?.url : data?.url;
+          if (url) {
+            window.open(url, '_blank', 'noopener');
+          }
+        });
+      });
+    </script>
     @yield('scripts')
 
   </body>

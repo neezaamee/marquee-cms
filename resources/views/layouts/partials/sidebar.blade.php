@@ -1374,6 +1374,16 @@
           </a>
         </li>
 
+        <!-- WhatsApp Integration -->
+        <li class="nav-item">
+          <a class="nav-link {{ Route::is('settings.whatsapp') ? 'active' : '' }}" href="{{ route('settings.whatsapp') }}" role="button">
+            <div class="d-flex align-items-center">
+              <span class="nav-link-icon"><span class="fab fa-whatsapp text-success"></span></span>
+              <span class="nav-link-text ps-1">WhatsApp Integration</span>
+            </div>
+          </a>
+        </li>
+
         <!-- Branches Configuration -->
         @php
           $branchManagementActive = Route::is('branches.*');
@@ -1826,10 +1836,9 @@
               </a>
             </li>
             <li class="nav-item">
-              <a class="nav-link text-muted" href="#!">
+              <a class="nav-link {{ Route::is('settings.whatsapp') ? 'active fw-bold text-success' : '' }}" href="{{ route('settings.whatsapp') }}">
                 <div class="d-flex align-items-center">
                   <span class="nav-link-text ps-1">WhatsApp API</span>
-                  <span class="badge badge-subtle-warning rounded-pill ms-2" style="font-size: 8px; padding: 1px 4px;">Soon</span>
                 </div>
               </a>
             </li>

@@ -10,6 +10,9 @@
                 <span class="badge {{ $quotation->status_badge_class }} rounded-pill">{{ $quotation->status_label }}</span>
             </div>
             <div class="d-flex flex-wrap gap-2">
+                <button wire:click="sendWhatsapp" type="button" class="btn btn-falcon-success btn-sm fw-bold">
+                    <span class="fab fa-whatsapp me-1"></span> Send via WhatsApp
+                </button>
                 <a href="{{ route('quotations.print', $quotation->id) }}" target="_blank" class="btn btn-falcon-default btn-sm fw-bold">
                     <span class="fas fa-print me-1"></span> Print Quotation
                 </a>

@@ -261,8 +261,11 @@
 
                             <!-- Customer Sub-Ledger Statement -->
                             <div class="card mb-4 border border-200">
-                                <div class="card-header bg-light py-2">
+                                <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center">
                                     <h6 class="mb-0 fw-bold text-800"><span class="fas fa-book me-2 text-primary"></span>Customer Financial Sub-Ledger Statement</h6>
+                                    <button wire:click="sendBalanceReminderOnWhatsapp" type="button" class="btn btn-falcon-success btn-xs fw-bold">
+                                        <span class="fab fa-whatsapp me-1"></span> Send Balance on WhatsApp
+                                    </button>
                                 </div>
                                 <div class="card-body p-0">
                                     @if($customerLedgers->isNotEmpty())

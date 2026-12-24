@@ -1581,6 +1581,64 @@ class BookingView extends Component
         $this->dispatch('open-print-window', url: $url);
     }
 
+    public function sendInvoiceOnWhatsapp()
+    {
+        $this->dispatchBookingWhatsapp('invoice');
+    }
+
+    public function sendBalanceReminderOnWhatsapp()
+    {
+        $this->dispatchBookingWhatsapp('balance');
+    }
+
+    public function sendPaymentReceiptOnWhatsapp(int $paymentId)
+    {
+        $user = auth()->user();
+        abort_unless($user && $user->can('view', $this->booking), 403);
+
+        $payment = \App\Models\BookingPayment::where('booking_id', $this->booking->id)->findOrFail($paymentId);
+        $result = app(\App\Services\WhatsappService::class)->sendPaymentReceipt($payment, $user->id);
+
+        if ($result['mode'] === 'cloud_api') {
+            if ($result['success']) {
+                session()->flash('success', 'Payment receipt PDF sent to customer via WhatsApp Cloud API.');
+            } else {
+                $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+                session()->flash('error', 'WhatsApp Cloud API failed (' . ($result['error'] ?? 'Error') . '); opened WhatsApp link instead.');
+            }
+            return;
+        }
+
+        $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+        session()->flash('success', 'WhatsApp payment receipt link opened.');
+    }
+
+    private function dispatchBookingWhatsapp(string $type): void
+    {
+        $user = auth()->user();
+        abort_unless($user && $user->can('view', $this->booking), 403);
+
+        /** @var \App\Services\WhatsappService $wa */
+        $wa = app(\App\Services\WhatsappService::class);
+        $result = $type === 'balance'
+            ? $wa->sendBalanceReminder($this->booking, $user->id)
+            : $wa->sendBookingInvoice($this->booking, $user->id);
+
+        $label = $type === 'balance' ? 'Balance reminder' : 'Booking invoice';
+        if ($result['mode'] === 'cloud_api') {
+            if ($result['success']) {
+                session()->flash('success', "{$label} sent to customer via WhatsApp Cloud API.");
+            } else {
+                $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+                session()->flash('error', "WhatsApp Cloud API failed (" . ($result['error'] ?? 'Error') . '); opened WhatsApp link instead.');
+            }
+            return;
+        }
+
+        $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+        session()->flash('success', "{$label} WhatsApp link opened.");
+    }
+
     public function render()
     {
         $histories = $this->booking->histories()->with('user')->get();

@@ -183,6 +183,9 @@
                                     <a href="{{ route('quotations.show', $quote->id) }}" class="btn btn-falcon-default btn-xs" title="View Quotation">
                                         <span class="fas fa-eye text-primary"></span>
                                     </a>
+                                    <button wire:click="sendWhatsapp({{ $quote->id }})" type="button" class="btn btn-falcon-default btn-xs" title="Send via WhatsApp">
+                                        <span class="fab fa-whatsapp text-success"></span>
+                                    </button>
                                     <a href="{{ route('quotations.print', $quote->id) }}" target="_blank" class="btn btn-falcon-default btn-xs" title="Print Quotation">
                                         <span class="fas fa-print text-secondary"></span>
                                     </a>

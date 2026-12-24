@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\Quotation;
 use App\Services\QuotationService;
+use App\Services\WhatsappService;
 use Livewire\Component;
 
 class QuotationDetail extends Component
@@ -79,6 +80,35 @@ class QuotationDetail extends Component
         } catch (\Throwable $e) {
             session()->flash('error', $e->getMessage());
         }
+    }
+
+    public function sendWhatsapp()
+    {
+        $user = auth()->user();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->isBusinessOwner() || $user->hasPermission('view_bookings')),
+            403
+        );
+
+        /** @var WhatsappService $waService */
+        $waService = app(WhatsappService::class);
+        $result = $waService->sendQuotation($this->quotation, $user->id);
+
+        if ($result['mode'] === 'cloud_api') {
+            if ($result['success']) {
+                if ($this->quotation->status === Quotation::STATUS_DRAFT) {
+                    $this->quotation = app(QuotationService::class)->updateStatus($this->quotation, Quotation::STATUS_SENT, $user->id);
+                }
+                session()->flash('success', "Quotation #{$this->quotation->quotation_number} PDF sent directly via WhatsApp Cloud API.");
+            } else {
+                $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+                session()->flash('error', 'WhatsApp Cloud API failed (' . ($result['error'] ?? 'Unknown error') . '); opened WhatsApp fallback link instead.');
+            }
+            return;
+        }
+
+        $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+        session()->flash('success', "WhatsApp quotation message prepared with PDF link for {$this->quotation->client_name}.");
     }
 
     public function render()
