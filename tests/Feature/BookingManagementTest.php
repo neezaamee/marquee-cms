@@ -1764,6 +1764,263 @@ class BookingManagementTest extends TestCase
         $this->assertEquals('Tariq Mehmood', $createdCustomerB->full_name);
         $this->assertEquals('0300-9876543', $createdCustomerB->phone_number);
     }
+
+    public function test_booking_edit_menu_dishes_dropdown_supports_full_list_and_selection()
+    {
+        $category = MenuCategory::create([
+            'marquee_id' => $this->marqueeA->id,
+            'category_name' => 'Main Course',
+            'category_code' => 'MC-EDIT-01',
+            'status' => 'Active',
+        ]);
+
+        $dish1 = MenuItem::create([
+            'marquee_id' => $this->marqueeA->id,
+            'category_id' => $category->id,
+            'item_name' => 'Chicken Qorma',
+            'urdu_name' => 'چکن قورمہ',
+            'item_code' => 'CQ-001',
+            'selling_price' => 1200,
+            'status' => 'Active',
+        ]);
+
+        $dish2 = MenuItem::create([
+            'marquee_id' => $this->marqueeA->id,
+            'category_id' => $category->id,
+            'item_name' => 'Mutton Biryani',
+            'urdu_name' => 'مٹن بریانی',
+            'item_code' => 'MB-002',
+            'selling_price' => 1500,
+            'status' => 'Active',
+        ]);
+
+        $dish3 = MenuItem::create([
+            'marquee_id' => $this->marqueeA->id,
+            'category_id' => $category->id,
+            'item_name' => 'Gulab Jamun',
+            'urdu_name' => 'گلاب جامن',
+            'item_code' => 'GJ-003',
+            'selling_price' => 400,
+            'status' => 'Active',
+        ]);
+
+        $booking = Booking::create([
+            'marquee_id' => $this->marqueeA->id,
+            'branch_id' => $this->branchA->id,
+            'customer_id' => $this->customerA->id,
+            'event_type_id' => $this->eventTypeA->id,
+            'hall_id' => $this->hallA->id,
+            'slot_id' => $this->slotA->id,
+            'package_id' => $this->packageA->id,
+            'booking_number' => 'BK-EDIT-MENU-001',
+            'booking_date' => '2026-08-20',
+            'start_time' => '2026-08-20 18:00:00',
+            'end_time' => '2026-08-20 23:00:00',
+            'guest_count' => 200,
+            'per_plate_price' => 2000.00,
+            'subtotal' => 400000.00,
+            'grand_total' => 400000.00,
+            'booking_status' => 'Confirmed',
+        ]);
+        $booking->menuItems()->attach($dish1->id);
+
+        $edit = Livewire::actingAs($this->userOwnerA)
+            ->test(\App\Livewire\BookingEdit::class, ['booking' => $booking]);
+
+        // Initial load excludes already-attached dish1 and keeps unselected dish2 & dish3 available in dropdown
+        $initialDropdownIds = collect($edit->get('menuItemsAutocomplete'))->pluck('id');
+        $this->assertFalse($initialDropdownIds->contains($dish1->id));
+        $this->assertTrue($initialDropdownIds->contains($dish2->id));
+        $this->assertTrue($initialDropdownIds->contains($dish3->id));
+
+        // Selecting dish2 adds it to bookingMenuItems and keeps dish3 in dropdown even with empty search
+        $edit->call('selectMenuItem', $dish2->id);
+        $this->assertCount(2, $edit->get('bookingMenuItems'));
+
+        $afterSelectIds = collect($edit->get('menuItemsAutocomplete'))->pluck('id');
+        $this->assertFalse($afterSelectIds->contains($dish1->id));
+        $this->assertFalse($afterSelectIds->contains($dish2->id));
+        $this->assertTrue($afterSelectIds->contains($dish3->id));
+
+        // Clearing search preserves unselected dishes in dropdown (instead of wiping to [])
+        $edit->set('menuItemSearch', 'Gulab')
+             ->assertCount('menuItemsAutocomplete', 1)
+             ->set('menuItemSearch', '');
+        $afterClearIds = collect($edit->get('menuItemsAutocomplete'))->pluck('id');
+        $this->assertTrue($afterClearIds->contains($dish3->id));
+
+        // Render includes searchable dropdown input + toggle button + Select action
+        $edit->assertSee('Toggle menu dishes dropdown')
+             ->assertSee('Select');
+    }
+
+    public function test_booking_edit_records_audit_logs_when_menu_is_changed()
+    {
+        $category = MenuCategory::create([
+            'marquee_id' => $this->marqueeA->id,
+            'category_name' => 'BBQ & Karahi',
+            'category_code' => 'BK-AUD-01',
+            'status' => 'Active',
+        ]);
+
+        $dish1 = MenuItem::create([
+            'marquee_id' => $this->marqueeA->id,
+            'category_id' => $category->id,
+            'item_name' => 'Chicken Tikka',
+            'item_code' => 'CT-AUD-01',
+            'selling_price' => 500,
+            'status' => 'Active',
+        ]);
+
+        $dish2 = MenuItem::create([
+            'marquee_id' => $this->marqueeA->id,
+            'category_id' => $category->id,
+            'item_name' => 'Beef Bihari',
+            'item_code' => 'BB-AUD-02',
+            'selling_price' => 900,
+            'status' => 'Active',
+        ]);
+
+        $booking = Booking::create([
+            'marquee_id' => $this->marqueeA->id,
+            'branch_id' => $this->branchA->id,
+            'customer_id' => $this->customerA->id,
+            'event_type_id' => $this->eventTypeA->id,
+            'hall_id' => $this->hallA->id,
+            'slot_id' => $this->slotA->id,
+            'package_id' => $this->packageA->id,
+            'booking_number' => 'BK-MENU-AUDIT-001',
+            'booking_date' => now()->addDays(10)->format('Y-m-d'),
+            'start_time' => now()->addDays(10)->format('Y-m-d') . ' 18:00:00',
+            'end_time' => now()->addDays(10)->format('Y-m-d') . ' 23:00:00',
+            'tentative_guests' => 200,
+            'confirmed_guests' => 200,
+            'guest_status' => 'Confirmed',
+            'guest_count' => 200,
+            'per_plate_price' => 2000.00,
+            'package_amount' => 400000.00,
+            'subtotal' => 400000.00,
+            'tax_rate' => 0.00,
+            'tax_amount' => 0.00,
+            'grand_total' => 400000.00,
+            'booking_status' => 'Confirmed',
+            'payment_status' => 'Pending',
+        ]);
+        $booking->menuItems()->attach($dish1->id, ['custom_note' => 'Original note', 'managed_by_host' => false]);
+
+        $initialHistoryCount = \App\Models\BookingHistory::where('booking_id', $booking->id)->count();
+        $initialActivityCount = \App\Models\ActivityLog::where('model_type', Booking::class)
+            ->where('model_id', $booking->id)
+            ->count();
+
+        // Update only menu (remove dish1, add dish2) while keeping status & payment status identical
+        $edit = Livewire::actingAs($this->userOwnerA)
+            ->test(\App\Livewire\BookingEdit::class, ['booking' => $booking])
+            ->call('removeMenuItem', 0)
+            ->call('selectMenuItem', $dish2->id)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(
+            $initialHistoryCount + 1,
+            \App\Models\BookingHistory::where('booking_id', $booking->id)->count()
+        );
+
+        $latestHistory = \App\Models\BookingHistory::where('booking_id', $booking->id)->latest('id')->first();
+        $this->assertStringContainsString('Menu updated:', $latestHistory->notes);
+        $this->assertStringContainsString('Added: Beef Bihari', $latestHistory->notes);
+        $this->assertStringContainsString('Removed: Chicken Tikka', $latestHistory->notes);
+
+        $menuActivityLogs = \App\Models\ActivityLog::where('model_type', Booking::class)
+            ->where('model_id', $booking->id)
+            ->where('description', 'like', '%menu updated%')
+            ->get();
+
+        $this->assertCount(1, $menuActivityLogs);
+        $menuLog = $menuActivityLogs->first();
+        $this->assertEquals('1. Chicken Tikka (Original note)', $menuLog->old_values['menu_items']);
+        $this->assertEquals('1. Beef Bihari', $menuLog->new_values['menu_items']);
+
+        // Re-saving without modifying the menu should NOT create another menu audit log
+        Livewire::actingAs($this->userOwnerA)
+            ->test(\App\Livewire\BookingEdit::class, ['booking' => $booking->fresh()])
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(
+            $initialHistoryCount + 1,
+            \App\Models\BookingHistory::where('booking_id', $booking->id)->count()
+        );
+        $this->assertCount(
+            1,
+            \App\Models\ActivityLog::where('model_type', Booking::class)
+                ->where('model_id', $booking->id)
+                ->where('description', 'like', '%menu updated%')
+                ->get()
+        );
+    }
+
+    public function test_booking_edit_records_audit_logs_when_rate_is_changed()
+    {
+        $booking = Booking::create([
+            'marquee_id' => $this->marqueeA->id,
+            'branch_id' => $this->branchA->id,
+            'customer_id' => $this->customerA->id,
+            'event_type_id' => $this->eventTypeA->id,
+            'hall_id' => $this->hallA->id,
+            'slot_id' => $this->slotA->id,
+            'package_id' => $this->packageA->id,
+            'booking_number' => 'BK-RATE-AUDIT-001',
+            'booking_date' => now()->addDays(12)->format('Y-m-d'),
+            'start_time' => now()->addDays(12)->format('Y-m-d') . ' 18:00:00',
+            'end_time' => now()->addDays(12)->format('Y-m-d') . ' 23:00:00',
+            'tentative_guests' => 200,
+            'confirmed_guests' => 200,
+            'guest_status' => 'Confirmed',
+            'guest_count' => 200,
+            'per_plate_price' => 2000.00,
+            'package_amount' => 400000.00,
+            'hall_charges' => 50000.00,
+            'extra_charges' => 0.00,
+            'discount_amount' => 0.00,
+            'security_deposit' => 0.00,
+            'subtotal' => 450000.00,
+            'tax_rate' => 0.00,
+            'tax_amount' => 0.00,
+            'grand_total' => 450000.00,
+            'booking_status' => 'Confirmed',
+            'payment_status' => 'Pending',
+        ]);
+
+        $initialHistoryCount = \App\Models\BookingHistory::where('booking_id', $booking->id)->count();
+
+        Livewire::actingAs($this->userOwnerA)
+            ->test(\App\Livewire\BookingEdit::class, ['booking' => $booking])
+            ->set('perPlatePrice', 2500.00)
+            ->set('hallCharges', 60000.00)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertEquals(
+            $initialHistoryCount + 1,
+            \App\Models\BookingHistory::where('booking_id', $booking->id)->count()
+        );
+
+        $latestHistory = \App\Models\BookingHistory::where('booking_id', $booking->id)->latest('id')->first();
+        $this->assertStringContainsString('Rates updated:', $latestHistory->notes);
+        $this->assertStringContainsString('Per-Plate Rate: Rs. 2,000.00 → Rs. 2,500.00', $latestHistory->notes);
+        $this->assertStringContainsString('Hall Charges: Rs. 50,000.00 → Rs. 60,000.00', $latestHistory->notes);
+        $this->assertStringContainsString('Grand Total: Rs. 450,000.00 → Rs. 560,000.00', $latestHistory->notes);
+
+        $activityLog = \App\Models\ActivityLog::where('model_type', Booking::class)
+            ->where('model_id', $booking->id)
+            ->where('action', 'updated')
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($activityLog);
+        $this->assertEquals(2500.00, (float) ($activityLog->new_values['per_plate_price'] ?? 0));
+    }
 }
 
 

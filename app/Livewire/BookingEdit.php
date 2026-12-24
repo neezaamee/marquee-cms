@@ -2,6 +2,7 @@
  
 namespace App\Livewire;
  
+use App\Models\ActivityLog;
 use App\Models\Booking;
 use App\Models\BookingHistory;
 use App\Models\Customer;
@@ -225,6 +226,7 @@ class BookingEdit extends Component
 
         $this->loadDropdowns();
         $this->loadExistingMenuItems();
+        $this->updatedMenuItemSearch();
         $this->loadExistingAddons();
         $this->loadSlotsAndCheck();
     }
@@ -617,10 +619,9 @@ class BookingEdit extends Component
             ];
         }
 
+        $this->updatedMenuItemSearch();
         $this->recalculatePrices();
     }
-
-    public function updatedPerPlatePrice() { $this->recalculatePrices(); }
     public function updatedHallCharges() { $this->recalculatePrices(); }
     public function updatedExtraCharges() { $this->recalculatePrices(); }
     public function updatedDiscountAmount() { $this->recalculatePrices(); }
@@ -675,23 +676,27 @@ class BookingEdit extends Component
     {
         $user = auth()->user();
         $marqueeId = $this->marquee_id ?: ($user ? $user->getActiveMarqueeId() : null);
-        if (empty($this->menuItemSearch)) {
-            $this->menuItemsAutocomplete = [];
-            return;
-        }
 
         $selectedDishIds = collect($this->bookingMenuItems)->pluck('id')->filter()->toArray();
 
-        $query = \App\Models\MenuItem::with('category')->where('marquee_id', $marqueeId);
+        $query = MenuItem::with('category')->where('marquee_id', $marqueeId);
         if (!empty($selectedDishIds)) {
             $query->whereNotIn('id', $selectedDishIds);
         }
 
-        $term = '%' . $this->menuItemSearch . '%';
-        $this->menuItemsAutocomplete = $query
-            ->where('item_name', 'like', $term)
-            ->orderBy('item_name')
-            ->get();
+        $searchTerm = trim((string) $this->menuItemSearch);
+        if ($searchTerm === '') {
+            $this->menuItemsAutocomplete = $query->orderBy('item_name')->get();
+        } else {
+            $term = '%' . $searchTerm . '%';
+            $this->menuItemsAutocomplete = $query
+                ->where(function ($q) use ($term) {
+                    $q->where('item_name', 'like', $term)
+                      ->orWhere('urdu_name', 'like', $term);
+                })
+                ->orderBy('item_name')
+                ->get();
+        }
     }
 
     public function selectMenuItem($id)
@@ -794,6 +799,7 @@ class BookingEdit extends Component
         $this->newCustomDishName = '';
         $this->newCustomDishCategory = '';
         $this->newCustomDishUrdu = '';
+        $this->updatedMenuItemSearch();
     }
 
     public function updatedReplaceDishSearch()
@@ -1148,6 +1154,26 @@ class BookingEdit extends Component
 
                 $oldStatus = $this->booking->booking_status;
                 $oldPaymentStatus = $this->booking->payment_status;
+                $oldRates = [
+                    'per_plate_price' => round((float) ($this->booking->per_plate_price ?? 0), 2),
+                    'hall_charges' => round((float) ($this->booking->hall_charges ?? 0), 2),
+                    'extra_charges' => round((float) ($this->booking->extra_charges ?? 0), 2),
+                    'discount_amount' => round((float) ($this->booking->discount_amount ?? 0), 2),
+                    'security_deposit' => round((float) ($this->booking->security_deposit ?? 0), 2),
+                    'tax_rate' => round((float) ($this->booking->tax_rate ?? 0), 2),
+                    'grand_total' => round((float) ($this->booking->grand_total ?? 0), 2),
+                ];
+
+                $this->booking->load('menuItems');
+                $oldMenuSnapshot = $this->booking->menuItems->values()->map(function ($item, $idx) {
+                    return [
+                        'id' => (int) $item->id,
+                        'item_name' => (string) $item->item_name,
+                        'custom_note' => trim((string) ($item->pivot->custom_note ?? '')),
+                        'managed_by_host' => (bool) ($item->pivot->managed_by_host ?? false),
+                        'position' => (int) $idx,
+                    ];
+                })->all();
 
                 // Update
                 $this->booking->update([
@@ -1208,7 +1234,8 @@ class BookingEdit extends Component
 
                 // Sync customized menu items with managed_by_host pivot values
                 $this->booking->menuItems()->detach();
-                foreach ($this->bookingMenuItems as $index => $menuItem) {
+                $newMenuSnapshot = [];
+                foreach (array_values($this->bookingMenuItems) as $index => $menuItem) {
                     \App\Models\BookingMenuItem::create([
                         'booking_id' => $this->booking->id,
                         'menu_item_id' => $menuItem['id'],
@@ -1216,10 +1243,41 @@ class BookingEdit extends Component
                         'managed_by_host' => !empty($menuItem['managed_by_host']),
                         'sort_order' => $index,
                     ]);
+
+                    $newMenuSnapshot[] = [
+                        'id' => (int) $menuItem['id'],
+                        'item_name' => (string) ($menuItem['item_name'] ?? ('Item #' . $menuItem['id'])),
+                        'custom_note' => trim((string) ($menuItem['custom_note'] ?? '')),
+                        'managed_by_host' => !empty($menuItem['managed_by_host']),
+                        'position' => (int) $index,
+                    ];
                 }
 
-                // Create history record if anything changed
-                if ($oldStatus !== $this->bookingStatus || $oldPaymentStatus !== $this->booking->payment_status) {
+                $menuAudit = $this->buildMenuChangeAuditData($oldMenuSnapshot, $newMenuSnapshot);
+                $newRates = [
+                    'per_plate_price' => round((float) ($this->booking->per_plate_price ?? 0), 2),
+                    'hall_charges' => round((float) ($this->booking->hall_charges ?? 0), 2),
+                    'extra_charges' => round((float) ($this->booking->extra_charges ?? 0), 2),
+                    'discount_amount' => round((float) ($this->booking->discount_amount ?? 0), 2),
+                    'security_deposit' => round((float) ($this->booking->security_deposit ?? 0), 2),
+                    'tax_rate' => round((float) ($this->booking->tax_rate ?? 0), 2),
+                    'grand_total' => round((float) ($this->booking->grand_total ?? 0), 2),
+                ];
+                $rateAudit = $this->buildRateChangeAuditData($oldRates, $newRates);
+
+                // Create history record if status, payment status, rate/charges, or menu changed
+                if ($oldStatus !== $this->bookingStatus || $oldPaymentStatus !== $this->booking->payment_status || $rateAudit['changed'] || $menuAudit['changed']) {
+                    $historyNotes = [];
+                    if ($oldStatus !== $this->bookingStatus || $oldPaymentStatus !== $this->booking->payment_status) {
+                        $historyNotes[] = 'Booking details updated by staff. Financial balances reconciled.';
+                    }
+                    if ($rateAudit['changed']) {
+                        $historyNotes[] = 'Rates updated: ' . $rateAudit['summary'];
+                    }
+                    if ($menuAudit['changed']) {
+                        $historyNotes[] = 'Menu updated: ' . $menuAudit['summary'];
+                    }
+
                     BookingHistory::create([
                         'booking_id' => $this->booking->id,
                         'user_id' => $userId,
@@ -1227,7 +1285,23 @@ class BookingEdit extends Component
                         'status_to' => $this->bookingStatus,
                         'payment_status_from' => $oldPaymentStatus,
                         'payment_status_to' => $this->booking->payment_status,
-                        'notes' => 'Booking details updated by staff. Financial balances reconciled.',
+                        'notes' => implode(' ', $historyNotes),
+                    ]);
+                }
+
+                // Ensure menu pivot changes are also recorded in central ActivityLog (Audit Log)
+                if ($menuAudit['changed']) {
+                    ActivityLog::create([
+                        'marquee_id' => $marqueeId,
+                        'user_id' => $userId,
+                        'action' => 'updated',
+                        'model_type' => Booking::class,
+                        'model_id' => $this->booking->id,
+                        'old_values' => ['menu_items' => $menuAudit['old_text']],
+                        'new_values' => ['menu_items' => $menuAudit['new_text']],
+                        'description' => "Booking #{$this->booking->booking_number} menu updated ({$menuAudit['summary']})",
+                        'ip_address' => request()->ip(),
+                        'user_agent' => request()->userAgent(),
                     ]);
                 }
             });
@@ -1238,6 +1312,136 @@ class BookingEdit extends Component
         } catch (\Exception $e) {
             $this->addError('submission', $e->getMessage());
         }
+    }
+
+    /**
+     * Build a structured menu diff and human-readable summary for audit logging.
+     */
+    private function buildMenuChangeAuditData(array $oldMenu, array $newMenu): array
+    {
+        if ($oldMenu === $newMenu) {
+            return [
+                'changed' => false,
+                'summary' => '',
+                'old_text' => '',
+                'new_text' => '',
+            ];
+        }
+
+        $oldById = collect($oldMenu)->keyBy('id');
+        $newById = collect($newMenu)->keyBy('id');
+
+        $added = [];
+        $removed = [];
+        $modified = [];
+
+        foreach ($newMenu as $item) {
+            if (! $oldById->has($item['id'])) {
+                $added[] = $item['item_name'];
+            } else {
+                $prev = $oldById->get($item['id']);
+                if ($prev['custom_note'] !== $item['custom_note'] || $prev['managed_by_host'] !== $item['managed_by_host']) {
+                    $modified[] = $item['item_name'];
+                }
+            }
+        }
+
+        foreach ($oldMenu as $item) {
+            if (! $newById->has($item['id'])) {
+                $removed[] = $item['item_name'];
+            }
+        }
+
+        $parts = [];
+        if (! empty($added)) {
+            $parts[] = 'Added: ' . implode(', ', $added);
+        }
+        if (! empty($removed)) {
+            $parts[] = 'Removed: ' . implode(', ', $removed);
+        }
+        if (! empty($modified)) {
+            $parts[] = 'Updated details: ' . implode(', ', $modified);
+        }
+        if (empty($parts)) {
+            $parts[] = 'Reordered menu items';
+        }
+
+        return [
+            'changed' => true,
+            'summary' => implode('; ', $parts),
+            'old_text' => $this->formatMenuSnapshotForLog($oldMenu),
+            'new_text' => $this->formatMenuSnapshotForLog($newMenu),
+        ];
+    }
+
+    /**
+     * Format a menu snapshot list into a readable single-line string for audit diffs.
+     */
+    private function formatMenuSnapshotForLog(array $menu): string
+    {
+        if (empty($menu)) {
+            return 'None';
+        }
+
+        $formatted = [];
+        foreach ($menu as $idx => $item) {
+            $line = ($idx + 1) . '. ' . $item['item_name'];
+            if (! empty($item['custom_note'])) {
+                $line .= ' (' . $item['custom_note'] . ')';
+            }
+            if (! empty($item['managed_by_host'])) {
+                $line .= ' [By Host]';
+            }
+            $formatted[] = $line;
+        }
+
+        return implode(' | ', $formatted);
+    }
+
+    /**
+     * Build a human-readable diff summary when booking rate or charge fields change.
+     */
+    private function buildRateChangeAuditData(array $oldRates, array $newRates): array
+    {
+        $labels = [
+            'per_plate_price' => ['label' => 'Per-Plate Rate', 'type' => 'currency'],
+            'hall_charges' => ['label' => 'Hall Charges', 'type' => 'currency'],
+            'extra_charges' => ['label' => 'Extra Charges', 'type' => 'currency'],
+            'discount_amount' => ['label' => 'Discount', 'type' => 'currency'],
+            'security_deposit' => ['label' => 'Security Deposit', 'type' => 'currency'],
+            'tax_rate' => ['label' => 'Tax Rate', 'type' => 'percent'],
+        ];
+
+        $changes = [];
+        foreach ($labels as $field => $meta) {
+            $oldVal = $oldRates[$field] ?? 0.0;
+            $newVal = $newRates[$field] ?? 0.0;
+            if (abs($oldVal - $newVal) > 0.001) {
+                if ($meta['type'] === 'percent') {
+                    $changes[] = $meta['label'] . ': ' . number_format($oldVal, 2) . '% → ' . number_format($newVal, 2) . '%';
+                } else {
+                    $changes[] = $meta['label'] . ': Rs. ' . number_format($oldVal, 2) . ' → Rs. ' . number_format($newVal, 2);
+                }
+            }
+        }
+
+        if (empty($changes)) {
+            return [
+                'changed' => false,
+                'summary' => '',
+            ];
+        }
+
+        $oldTotal = $oldRates['grand_total'] ?? 0.0;
+        $newTotal = $newRates['grand_total'] ?? 0.0;
+        if (abs($oldTotal - $newTotal) > 0.001) {
+            $changes[] = 'Grand Total: Rs. ' . number_format($oldTotal, 2) . ' → Rs. ' . number_format($newTotal, 2);
+        }
+
+        return [
+            'changed' => true,
+            'summary' => implode('; ', $changes),
+        ];
     }
 
     public function render()

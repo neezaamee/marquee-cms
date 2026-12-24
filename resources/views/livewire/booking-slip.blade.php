@@ -171,9 +171,9 @@
                     }
                 @endphp
                 @if($booking->tax_amount > 0 && $taxPercent > 0)
-                    <span class="font-monospace fw-bold fs-18 text-primary">Rate: Rs. {{ number_format($booking->per_plate_price) }}/- + ({{ $taxPercentStr }}% Tax)</span>
+                    <span class="rate-value fw-bold fs-18 text-primary">Rate: Rs. {{ number_format($booking->per_plate_price) }}/- + ({{ $taxPercentStr }}% Tax)</span>
                 @else
-                    <span class="font-monospace fw-bold fs-18 text-primary">Rate: Rs. {{ number_format($booking->per_plate_price) }}/-</span>
+                    <span class="rate-value fw-bold fs-18 text-primary">Rate: Rs. {{ number_format($booking->per_plate_price) }}/-</span>
                 @endif
             </div>
         @endif
@@ -396,6 +396,21 @@
             font-weight: 700 !important;
         }
 
+        #rate-block {
+            margin-top: 8px !important;
+            padding-top: 6px !important;
+        }
+
+        #rate-block .rate-value {
+            display: inline-block;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+            font-size: 18px !important;
+            font-weight: 800 !important;
+            line-height: 1.3 !important;
+            color: #004085 !important;
+            letter-spacing: 0.2px;
+        }
+
         #addons-block ul li, #vendor-services-block ul li {
             font-size: 13px !important;
             line-height: 1.35 !important;
@@ -518,6 +533,17 @@
             .font-monospace {
                 font-family: 'SFMono-Regular', Consolas, "Liberation Mono", Menlo, monospace !important;
                 font-size: 9pt !important;
+            }
+            #rate-block {
+                margin-top: 6px !important;
+                padding-top: 5px !important;
+            }
+            #rate-block .rate-value {
+                font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+                font-size: 14.5pt !important;
+                font-weight: 800 !important;
+                line-height: 1.25 !important;
+                color: #004085 !important;
             }
 
             /* Meta Grid Print Sizing */

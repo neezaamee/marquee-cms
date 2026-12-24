@@ -1145,6 +1145,9 @@ class BookingView extends Component
                 ]);
             }
 
+            $oldPerPlatePrice = round((float) ($this->booking->per_plate_price ?? 0), 2);
+            $newPerPlatePrice = round((float) $this->fbPerPlatePrice, 2);
+
             // Synchronize the booking record with finalized headcount and commercial figures
             $this->booking->update([
                 'guest_count' => $this->fbGuestCount,
@@ -1168,6 +1171,10 @@ class BookingView extends Component
             $auditNote = $lockAndPostToPra
                 ? 'Prepared & Locked Event-Day Final Bill (PRA/FBR). Actual guests: ' . $this->fbGuestCount . '. Grand Total: Rs. ' . number_format($grandTotal, 2)
                 : 'Prepared Event-Day Final Bill (Saved). Actual guests: ' . $this->fbGuestCount . '. Grand Total: Rs. ' . number_format($grandTotal, 2);
+
+            if (abs($oldPerPlatePrice - $newPerPlatePrice) > 0.001) {
+                $auditNote .= ' Per-Plate Rate: Rs. ' . number_format($oldPerPlatePrice, 2) . ' → Rs. ' . number_format($newPerPlatePrice, 2) . '.';
+            }
 
             BookingHistory::create([
                 'booking_id' => $this->booking->id,

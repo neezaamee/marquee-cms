@@ -134,6 +134,14 @@ class Lead extends Model
     }
 
     /**
+     * Quotations linked to this inquiry lead.
+     */
+    public function quotations(): HasMany
+    {
+        return $this->hasMany(Quotation::class)->orderBy('created_at', 'desc');
+    }
+
+    /**
      * Creator relationship.
      */
     public function createdBy(): BelongsTo

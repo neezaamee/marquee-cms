@@ -144,12 +144,6 @@
                                         {{ $booking->booking_number }}
                                     </td>
                                 </tr>
-                                <tr>
-                                    <th class="text-sm-end px-1 py-0.5 text-600">Invoice Date:</th>
-                                    <td class="text-end px-1 py-0.5 fw-semi-bold text-dark">
-                                        {{ $isFinal && $billing->created_at ? $billing->created_at->format('d-M-Y / h:i:s a') : now()->format('d-M-Y / h:i:s a') }}
-                                    </td>
-                                </tr>
                                 {{--
                                 <tr>
                                     <th class="text-sm-end px-1 py-0.5 text-600">Billing Type:</th>

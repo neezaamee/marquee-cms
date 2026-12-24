@@ -26,7 +26,7 @@
     <style id="print-page-style">
         @page {
             size: {{ $activePaper === 'a4' ? 'A4' : 'A5' }} portrait;
-            margin: {{ $activePaper === 'a4' ? '8mm 10mm 8mm 10mm' : '0mm 2mm 1.5mm 2mm' }};
+            margin: {{ $activePaper === 'a4' ? '8mm 10mm 8mm 10mm' : '7mm 7mm 5mm 7mm' }};
         }
     </style>
 
@@ -819,7 +819,7 @@
             if (size === 'a5') {
                 container.classList.remove('paper-a4');
                 container.classList.add('paper-a5');
-                styleEl.innerHTML = '@page { size: A5 portrait; margin: 0mm 2mm 1.5mm 2mm; }';
+                styleEl.innerHTML = '@page { size: A5 portrait; margin: 7mm 7mm 5mm 7mm; }';
                 btnA5.classList.add('btn-primary');
                 btnA5.classList.remove('btn-outline-secondary');
                 btnA4.classList.add('btn-outline-secondary');

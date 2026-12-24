@@ -305,6 +305,7 @@
                                             <li><button class="dropdown-item" wire:click="updateLeadStatus({{ $lead->id }}, 'site_visit')">Site Visit Scheduled</button></li>
                                             <li><button class="dropdown-item" wire:click="updateLeadStatus({{ $lead->id }}, 'negotiation')">Quotation / Negotiation</button></li>
                                             <li><hr class="dropdown-divider"></li>
+                                            <li><a class="dropdown-item text-info fw-semibold" href="{{ route('quotations.create', ['lead_id' => $lead->id]) }}"><span class="fas fa-file-invoice-dollar me-1"></span>Create Quotation</a></li>
                                             <li><button class="dropdown-item text-success fw-bold" wire:click="convertToBooking({{ $lead->id }})"><span class="fas fa-check-circle me-1"></span>Convert to Booking</button></li>
                                             <li><button class="dropdown-item text-danger" wire:click="openLostModal({{ $lead->id }})"><span class="fas fa-times-circle me-1"></span>Mark as Lost</button></li>
                                         </ul>
@@ -332,8 +333,11 @@
                                             <span class="fas fa-comment-dots text-primary"></span>
                                         </button>
 
-                                        <!-- Convert to Booking -->
+                                        <!-- Convert to Booking / Create Quotation -->
                                         @if($lead->status !== 'converted')
+                                            <a href="{{ route('quotations.create', ['lead_id' => $lead->id]) }}" class="btn btn-falcon-default btn-xs" title="Create Quotation">
+                                                <span class="fas fa-file-invoice-dollar text-info"></span>
+                                            </a>
                                             <button wire:click="convertToBooking({{ $lead->id }})" class="btn btn-falcon-success btn-xs" title="Convert to Booking">
                                                 <span class="fas fa-calendar-plus text-success"></span>
                                             </button>

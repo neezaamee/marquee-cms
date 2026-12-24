@@ -154,6 +154,7 @@ class FinalBillInvoiceV2Test extends TestCase
         $response->assertSee('Grand Pearl Hall');
         $response->assertSee('printPageSizeModal');
         $response->assertSee('Print Invoice');
+        $response->assertDontSee('Invoice Date:');
     }
 
     public function test_final_bill_invoice_v2_renders_with_actual_event_final_bill_and_payments()
@@ -199,6 +200,7 @@ class FinalBillInvoiceV2Test extends TestCase
         $response->assertSee('875,000.00'); // Grand total
         $response->assertSee('300,000.00'); // Advance paid
         $response->assertSee('575,000.00'); // Net balance due (875,000 - 300,000)
+        $response->assertDontSee('Invoice Date:');
     }
 
     public function test_final_bill_invoice_v2_displays_configured_bank_accounts()

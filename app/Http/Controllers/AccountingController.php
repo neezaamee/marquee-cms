@@ -239,5 +239,67 @@ class AccountingController extends Controller
         }
         return view('finance.payment-vouchers.print', compact('voucher'));
     }
+
+    /**
+     * Display the receipt vouchers (CRV / BRV) list.
+     */
+    public function receiptVouchers()
+    {
+        abort_unless(auth()->user()->isSuperAdmin() || auth()->user()->hasPermission('manage_accounting'), 403);
+        return view('finance.receipt-vouchers.index');
+    }
+
+    /**
+     * Display the create receipt voucher screen.
+     */
+    public function createReceiptVoucher()
+    {
+        abort_unless(auth()->user()->isSuperAdmin() || auth()->user()->hasPermission('manage_accounting'), 403);
+        return view('finance.receipt-vouchers.create');
+    }
+
+    /**
+     * Display the edit receipt voucher screen.
+     */
+    public function editReceiptVoucher($id)
+    {
+        $user = auth()->user();
+        abort_unless($user && ($user->isSuperAdmin() || $user->hasPermission('manage_accounting')), 403);
+        $voucher = \App\Models\ReceiptVoucher::withoutGlobalScopes()->findOrFail($id);
+        if (!$user->isSuperAdmin() && !$user->hasAccessToMarquee($voucher->marquee_id)) {
+            abort(403, 'Unauthorized access to this receipt voucher.');
+        }
+        return view('finance.receipt-vouchers.edit', compact('id'));
+    }
+
+    /**
+     * Display receipt voucher details.
+     */
+    public function showReceiptVoucher($id)
+    {
+        $user = auth()->user();
+        abort_unless($user && ($user->isSuperAdmin() || $user->hasPermission('manage_accounting')), 403);
+        $voucher = \App\Models\ReceiptVoucher::withoutGlobalScopes()->findOrFail($id);
+        if (!$user->isSuperAdmin() && !$user->hasAccessToMarquee($voucher->marquee_id)) {
+            abort(403, 'Unauthorized access to this receipt voucher.');
+        }
+        return view('finance.receipt-vouchers.show', compact('id'));
+    }
+
+    /**
+     * Display printable formal receipt voucher slip (CRV / BRV).
+     */
+    public function printReceiptVoucher($id)
+    {
+        $user = auth()->user();
+        abort_unless($user && ($user->isSuperAdmin() || $user->hasPermission('manage_accounting')), 403);
+        $voucher = \App\Models\ReceiptVoucher::withoutGlobalScopes()
+            ->with(['branch', 'marquee', 'cashBankAccount.account', 'creditAccount', 'customer', 'vendor', 'supplier', 'preparedBy', 'approvedBy', 'receivedBy', 'journalVoucher'])
+            ->findOrFail($id);
+        if (!$user->isSuperAdmin() && !$user->hasAccessToMarquee($voucher->marquee_id)) {
+            abort(403, 'Unauthorized access to this receipt voucher.');
+        }
+        return view('finance.receipt-vouchers.print', compact('voucher'));
+    }
 }
 

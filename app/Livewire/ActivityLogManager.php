@@ -336,6 +336,7 @@ class ActivityLogManager extends Component
         // Available models for filtering
         $modulesList = [
             'Booking' => 'Bookings',
+            'Quotation' => 'Booking Quotations',
             'BookingPayment' => 'Payments & Receipts',
             'BookingFinalBill' => 'Final Bill Invoices',
             'Customer' => 'Customers',

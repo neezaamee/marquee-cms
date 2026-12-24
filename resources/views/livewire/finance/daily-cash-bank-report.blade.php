@@ -343,11 +343,21 @@
                                             <div class="text-muted fs-11">{{ $payment->created_at ? $payment->created_at->format('h:i A') : '' }}</div>
                                         </td>
                                         <td class="py-2">
-                                            <div class="fw-bold text-900">{{ $payment->booking?->customer?->full_name ?? 'Walk-in Guest' }}</div>
-                                            <div class="text-muted fs-11 font-monospace">{{ $payment->booking?->customer?->phone_number ?? '' }}</div>
+                                            @if(!empty($payment->is_receipt_voucher))
+                                                <div class="fw-bold text-900">{{ $payment->payer_name ?? 'Payer' }}</div>
+                                                <div class="text-muted fs-11 font-monospace">{{ $payment->payer_phone ?? '' }}</div>
+                                            @else
+                                                <div class="fw-bold text-900">{{ $payment->booking?->customer?->full_name ?? 'Walk-in Guest' }}</div>
+                                                <div class="text-muted fs-11 font-monospace">{{ $payment->booking?->customer?->phone_number ?? '' }}</div>
+                                            @endif
                                         </td>
                                         <td class="py-2">
-                                            @if($payment->booking)
+                                            @if(!empty($payment->is_receipt_voucher))
+                                                <a href="{{ route('finance.receipt-vouchers.show', $payment->id) }}" target="_blank" class="fw-semi-bold text-primary">
+                                                    {{ $payment->creditAccount?->name ?? 'Receipt Voucher' }}
+                                                </a>
+                                                <div class="text-muted fs-11">{{ ucfirst($payment->payer_type ?? 'general') }}</div>
+                                            @elseif($payment->booking)
                                                 <a href="{{ route('bookings.show', $payment->booking->id) }}" target="_blank" class="fw-semi-bold text-primary">
                                                     #{{ $payment->booking->booking_number }}
                                                 </a>

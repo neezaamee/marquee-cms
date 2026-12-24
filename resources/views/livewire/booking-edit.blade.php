@@ -381,16 +381,79 @@
                                 <div class="card bg-light border p-3">
                                     <div class="row g-2 align-items-center mb-3">
                                         <div class="col-12">
-                                            <div class="position-relative" x-data="{ open: false }" @click.outside="open = false">
-                                                <input wire:model.live.debounce.250ms="menuItemSearch" class="form-control form-control-sm" type="text" placeholder="Search and add a dish..." @focus="open = true" @click="open = true" />
-                                                <div x-show="open" class="position-absolute bg-white border rounded shadow w-100 z-3 mt-1 overflow-hidden" style="max-height: 200px; overflow-y: auto; display: none;">
-                                                    @forelse($menuItemsAutocomplete as $mi)
-                                                        <button wire:click="selectMenuItem({{ $mi->id }}); open = false;" class="btn btn-link w-100 text-start text-decoration-none text-900 py-1.5 px-3 hover-bg-light border-bottom border-translucent" type="button">
-                                                            <span class="fw-bold">{{ $mi->item_name }}</span>
-                                                            @if($mi->urdu_name)
-                                                                <span class="text-muted fs-11 ms-1">({{ $mi->urdu_name }})</span>
-                                                            @endif
-                                                            <span class="badge badge-subtle-secondary ms-1 fs-12">{{ $mi->category->category_name ?? 'N/A' }}</span>
+                                            <div class="position-relative"
+                                                 x-data="{
+                                                     open: false,
+                                                     activeIndex: -1,
+                                                     handleKey(e) {
+                                                         let items = this.$refs.itemsList ? this.$refs.itemsList.querySelectorAll('[data-item-btn]') : [];
+                                                         let count = items.length;
+                                                         if (!this.open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                                                             this.open = true;
+                                                             this.activeIndex = 0;
+                                                             this.scrollToActive();
+                                                             e.preventDefault();
+                                                             return;
+                                                         }
+                                                         if (!this.open || count === 0) return;
+                                                         if (e.key === 'ArrowDown') {
+                                                             e.preventDefault();
+                                                             this.activeIndex = (this.activeIndex + 1) % count;
+                                                             this.scrollToActive();
+                                                         } else if (e.key === 'ArrowUp') {
+                                                             e.preventDefault();
+                                                             this.activeIndex = (this.activeIndex - 1 + count) % count;
+                                                             this.scrollToActive();
+                                                         } else if (e.key === 'Enter') {
+                                                             e.preventDefault();
+                                                             if (this.activeIndex >= 0 && items[this.activeIndex]) {
+                                                                 items[this.activeIndex].click();
+                                                             }
+                                                         } else if (e.key === 'Escape') {
+                                                             this.open = false;
+                                                             this.activeIndex = -1;
+                                                         }
+                                                     },
+                                                     scrollToActive() {
+                                                         this.$nextTick(() => {
+                                                             if (this.$refs.itemsList) {
+                                                                 let el = this.$refs.itemsList.querySelector(`[data-item-index='${this.activeIndex}']`);
+                                                                 if (el) el.scrollIntoView({ block: 'nearest' });
+                                                             }
+                                                         });
+                                                     }
+                                                 }"
+                                                 @click.outside="open = false; activeIndex = -1">
+                                                <div class="input-group input-group-sm">
+                                                    <input wire:model.live.debounce.250ms="menuItemSearch"
+                                                           @keydown="handleKey($event)"
+                                                           class="form-control form-control-sm" type="text"
+                                                           placeholder="Search or select a dish from dropdown..."
+                                                           @focus="open = true" @click="open = true" />
+                                                    <button type="button"
+                                                            class="btn btn-outline-secondary"
+                                                            @click="open = !open; if (!open) activeIndex = -1;"
+                                                            title="Toggle menu dishes dropdown">
+                                                        <span class="fas" :class="open ? 'fa-chevron-up' : 'fa-chevron-down'"></span>
+                                                    </button>
+                                                </div>
+                                                <div x-show="open" x-ref="itemsList" class="position-absolute bg-white border rounded shadow w-100 z-3 mt-1 overflow-hidden" style="max-height: 240px; overflow-y: auto; display: none;">
+                                                    @forelse($menuItemsAutocomplete as $idx => $mi)
+                                                        <button data-item-btn data-item-index="{{ $idx }}"
+                                                                @mouseenter="activeIndex = {{ $idx }}"
+                                                                :class="activeIndex === {{ $idx }} ? 'bg-primary text-white' : 'hover-bg-light text-900'"
+                                                                wire:click="selectMenuItem({{ $mi->id }}); open = false; activeIndex = -1;"
+                                                                class="btn btn-link w-100 text-start text-decoration-none py-1.5 px-3 border-bottom border-translucent d-flex justify-content-between align-items-center" type="button">
+                                                            <div>
+                                                                <span class="fw-bold">{{ $mi->item_name }}</span>
+                                                                @if($mi->urdu_name)
+                                                                    <span class="fs-11 ms-1 opacity-75">({{ $mi->urdu_name }})</span>
+                                                                @endif
+                                                                <span class="badge badge-subtle-secondary ms-1 fs-12">{{ $mi->category->category_name ?? 'N/A' }}</span>
+                                                            </div>
+                                                            <span class="fs-11 fw-semibold ms-2" :class="activeIndex === {{ $idx }} ? 'text-white' : 'text-primary'">
+                                                                <span class="fas fa-plus-circle me-1"></span>Select
+                                                            </span>
                                                         </button>
                                                     @empty
                                                         <div class="text-center py-2 fs-11 text-muted">No matching dishes.</div>

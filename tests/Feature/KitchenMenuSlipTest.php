@@ -484,6 +484,7 @@ class KitchenMenuSlipTest extends TestCase
         $responseEnglish->assertStatus(200);
         $responseEnglish->assertSee('paper-a5');
         $responseEnglish->assertSee('size: A5 portrait', false);
+        $responseEnglish->assertSee('margin: 7mm 7mm 5mm 7mm', false);
         $responseEnglish->assertSee('dir="ltr"', false);
         $responseEnglish->assertSee('Dish / Item Name');
 

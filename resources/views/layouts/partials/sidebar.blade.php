@@ -266,6 +266,37 @@
           </a>
         </li>
 
+        <!-- Booking Quotations dropdown -->
+        @php
+          $quotationsActive = Route::is('quotations.*');
+        @endphp
+        <li class="nav-item">
+          <a class="nav-link dropdown-indicator {{ $quotationsActive ? '' : 'collapsed' }}" href="#quotationsCollapse" role="button" data-bs-toggle="collapse" aria-expanded="{{ $quotationsActive ? 'true' : 'false' }}" aria-controls="quotationsCollapse">
+            <div class="d-flex align-items-center">
+              <span class="nav-link-icon"><span class="fas fa-file-invoice-dollar text-info"></span></span>
+              <span class="nav-link-text ps-1">Quotations</span>
+            </div>
+          </a>
+          <ul class="nav collapse {{ $quotationsActive ? 'show' : '' }}" id="quotationsCollapse" data-bs-parent="#navbarVerticalNav">
+            <li class="nav-item">
+              <a class="nav-link {{ Route::is('quotations.index', 'quotations.show', 'quotations.edit') ? 'active' : '' }}" href="{{ route('quotations.index') }}">
+                <div class="d-flex align-items-center">
+                  <span class="nav-link-text ps-1">All Quotations</span>
+                </div>
+              </a>
+            </li>
+            @if(auth()->user()->isSuperAdmin() || auth()->user()->isBusinessOwner() || auth()->user()->hasPermission('create_bookings'))
+            <li class="nav-item">
+              <a class="nav-link {{ Route::is('quotations.create') ? 'active' : '' }}" href="{{ route('quotations.create') }}">
+                <div class="d-flex align-items-center">
+                  <span class="nav-link-text ps-1">Create Quotation</span>
+                </div>
+              </a>
+            </li>
+            @endif
+          </ul>
+        </li>
+
         <!-- Customers dropdown -->
         @php
           $customersActive = Route::is('customers.*');
@@ -378,6 +409,16 @@
               </a>
             </li>
           </ul>
+        </li>
+
+        <!-- Takeaway / Counter Food Sales -->
+        <li class="nav-item">
+          <a class="nav-link {{ Route::is('takeaway.*') ? 'active' : '' }}" href="{{ route('takeaway.index') }}" role="button">
+            <div class="d-flex align-items-center">
+              <span class="nav-link-icon"><span class="fas fa-shopping-bag text-success"></span></span>
+              <span class="nav-link-text ps-1">Takeaway / Counter Sales</span>
+            </div>
+          </a>
         </li>
         @endif
 
@@ -856,7 +897,7 @@
 
         <!-- General Ledger Accounting dropdown -->
         @php
-          $accountingActive = Route::is('finance.financial-years') || Route::is('finance.chart-of-accounts') || Route::is('finance.opening-balances') || Route::is('finance.journal-vouchers.*') || Route::is('finance.payment-vouchers.*') || Route::is('finance.general-ledger') || Route::is('finance.trial-balance') || Route::is('finance.profit-loss') || Route::is('finance.balance-sheet') || Route::is('finance.cash-bank') || Route::is('finance.coa-categories') || Route::is('finance.expense-categories') || Route::is('finance.tax-configuration');
+          $accountingActive = Route::is('finance.financial-years') || Route::is('finance.chart-of-accounts') || Route::is('finance.opening-balances') || Route::is('finance.journal-vouchers.*') || Route::is('finance.payment-vouchers.*') || Route::is('finance.receipt-vouchers.*') || Route::is('finance.general-ledger') || Route::is('finance.trial-balance') || Route::is('finance.profit-loss') || Route::is('finance.balance-sheet') || Route::is('finance.cash-bank') || Route::is('finance.coa-categories') || Route::is('finance.expense-categories') || Route::is('finance.tax-configuration');
         @endphp
         @if(auth()->user()->isSuperAdmin() || auth()->user()->hasPermission('manage_accounting'))
         <li class="nav-item">
@@ -892,6 +933,13 @@
                 <div class="d-flex align-items-center">
                   <span class="nav-link-text ps-1">Payment Voucher</span>
                   <!-- <span class="badge rounded-pill bg-success-subtle text-success ms-2 font-mono fs-11">CPV/BPV</span> -->
+                </div>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link {{ Route::is('finance.receipt-vouchers.*') ? 'active' : '' }}" href="{{ route('finance.receipt-vouchers.index') }}">
+                <div class="d-flex align-items-center">
+                  <span class="nav-link-text ps-1">Receipt Voucher</span>
                 </div>
               </a>
             </li>

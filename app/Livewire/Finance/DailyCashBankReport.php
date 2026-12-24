@@ -9,6 +9,7 @@ use App\Models\Expense;
 use App\Models\JournalVoucherItem;
 use App\Models\Marquee;
 use App\Models\PaymentVoucher;
+use App\Models\ReceiptVoucher;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
@@ -113,6 +114,27 @@ class DailyCashBankReport extends Component
         ->orderBy('id', 'asc');
 
         $allInflows = $inflowQuery->get();
+
+        // A2. Posted Receipt Vouchers (CRV / BRV)
+        $receiptVouchers = ReceiptVoucher::where('marquee_id', $marqueeId)
+            ->when(!empty($accessibleBranchIds), fn($q) => $q->where(fn($sub) => $sub->whereIn('branch_id', $accessibleBranchIds)->orWhereNull('branch_id')))
+            ->when($this->branchId, fn($q) => $q->where('branch_id', $this->branchId))
+            ->whereDate('voucher_date', $selectedDate)
+            ->where('status', ReceiptVoucher::STATUS_POSTED)
+            ->with(['cashBankAccount.account', 'creditAccount', 'branch'])
+            ->orderBy('id', 'asc')
+            ->get();
+
+        foreach ($receiptVouchers as $rv) {
+            $isCashRv = ($rv->voucher_type === ReceiptVoucher::TYPE_CRV || strtolower($rv->payment_method) === 'cash');
+            $rv->is_receipt_voucher = true;
+            $rv->payment_number = $rv->voucher_no;
+            $rv->payment_method = $isCashRv ? 'Cash' : ($rv->payment_method ?: 'Bank');
+            $rv->payment_type = $rv->voucher_type === ReceiptVoucher::TYPE_CRV ? 'cash_receipt_voucher' : 'bank_receipt_voucher';
+            $rv->bank_reference = $rv->reference_no ?: $rv->cheque_no;
+            $rv->setRelation('account', $rv->cashBankAccount?->account);
+            $allInflows->push($rv);
+        }
 
         // Categorize Cash vs Bank Inflow
         $cashInflows = $allInflows->filter(fn($p) => strtolower($p->payment_method) === 'cash');
@@ -554,6 +576,7 @@ class DailyCashBankReport extends Component
             $filteredInflows = $filteredInflows->filter(function ($p) use ($term) {
                 return str_contains(strtolower($p->payment_number ?? ''), $term)
                     || str_contains(strtolower($p->receipt_number ?? ''), $term)
+                    || str_contains(strtolower($p->payer_name ?? ''), $term)
                     || str_contains(strtolower($p->booking?->customer?->full_name ?? ''), $term)
                     || str_contains(strtolower($p->booking?->booking_number ?? ''), $term)
                     || str_contains(strtolower($p->payment_method ?? ''), $term);

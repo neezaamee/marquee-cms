@@ -110,6 +110,28 @@ Route::middleware(['auth', 'user.active'])->group(function () {
             // Leads & Inquiries CRM
             Route::get('leads', \App\Livewire\LeadManager::class)->name('leads.index');
 
+            // Booking Quotations Module
+            Route::get('quotations', \App\Livewire\QuotationList::class)->name('quotations.index');
+            Route::get('quotations/create', \App\Livewire\QuotationForm::class)->name('quotations.create');
+            Route::get('quotations/{quotation}', \App\Livewire\QuotationDetail::class)->name('quotations.show');
+            Route::get('quotations/{quotation}/edit', \App\Livewire\QuotationForm::class)->name('quotations.edit');
+            Route::get('quotations/{quotation}/print', function (\App\Models\Quotation $quotation) {
+                $user = auth()->user();
+                abort_unless(
+                    $user && ($user->isSuperAdmin() || $user->isBusinessOwner() || $user->hasPermission('view_bookings')),
+                    403
+                );
+                if (! $user->isSuperAdmin()) {
+                    abort_unless(
+                        $user->hasAccessToMarquee($quotation->marquee_id)
+                        && $user->hasAccessToBranch($quotation->branch_id, $quotation->marquee_id),
+                        403
+                    );
+                }
+                $quotation->load(['marquee', 'branch', 'eventType', 'hall', 'halls', 'slot', 'package', 'menuItems', 'extraServices', 'creator']);
+                return view('quotations.print', compact('quotation'));
+            })->name('quotations.print');
+
             // Booking Management
             Route::get('bookings/report', [BookingController::class, 'report'])->name('bookings.report');
             Route::get('bookings/calendar', [BookingController::class, 'calendar'])->name('bookings.calendar');
@@ -123,6 +145,21 @@ Route::middleware(['auth', 'user.active'])->group(function () {
             Route::get('bookings/{booking}/pdf', [BookingController::class, 'downloadPdf'])->name('bookings.pdf')->withTrashed();
             Route::get('bookings/payments/{payment}/receipt', [BookingController::class, 'paymentReceipt'])->name('bookings.payment-receipt');
             Route::resource('bookings', BookingController::class)->withTrashed();
+
+            // Takeaway & Counter Food Sales Module
+            Route::get('takeaway', \App\Livewire\TakeawayOrderManager::class)->name('takeaway.index');
+            Route::get('takeaway/{order}/receipt', function (\App\Models\TakeawayOrder $order) {
+                $user = auth()->user();
+                abort_unless(
+                    $user && (
+                        $user->isSuperAdmin()
+                        || ($user->hasAccessToMarquee($order->marquee_id) && $user->hasAccessToBranch($order->branch_id, $order->marquee_id))
+                    ),
+                    403
+                );
+                $order->load(['items', 'marquee', 'branch', 'customer', 'journalVoucher']);
+                return view('takeaway.receipt', compact('order'));
+            })->name('takeaway.receipt');
             
             // Menu Management
             Route::resource('menu-categories', MenuCategoryController::class);
@@ -161,6 +198,13 @@ Route::middleware(['auth', 'user.active'])->group(function () {
             Route::get('finance/payment-vouchers/{id}/edit', [AccountingController::class, 'editPaymentVoucher'])->name('finance.payment-vouchers.edit');
             Route::get('finance/payment-vouchers/{id}', [AccountingController::class, 'showPaymentVoucher'])->name('finance.payment-vouchers.show');
             Route::get('finance/payment-vouchers/{id}/print', [AccountingController::class, 'printPaymentVoucher'])->name('finance.payment-vouchers.print');
+
+            // Receipt Vouchers (CRV / BRV) Module
+            Route::get('finance/receipt-vouchers', [AccountingController::class, 'receiptVouchers'])->name('finance.receipt-vouchers.index');
+            Route::get('finance/receipt-vouchers/create', [AccountingController::class, 'createReceiptVoucher'])->name('finance.receipt-vouchers.create');
+            Route::get('finance/receipt-vouchers/{id}/edit', [AccountingController::class, 'editReceiptVoucher'])->name('finance.receipt-vouchers.edit');
+            Route::get('finance/receipt-vouchers/{id}', [AccountingController::class, 'showReceiptVoucher'])->name('finance.receipt-vouchers.show');
+            Route::get('finance/receipt-vouchers/{id}/print', [AccountingController::class, 'printReceiptVoucher'])->name('finance.receipt-vouchers.print');
 
             Route::get('finance/general-ledger', [AccountingController::class, 'generalLedger'])->name('finance.general-ledger');
             Route::get('finance/general-ledger/pdf', [AccountingController::class, 'generalLedgerPdf'])->name('finance.general-ledger.pdf');
