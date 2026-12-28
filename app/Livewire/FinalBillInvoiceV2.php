@@ -21,6 +21,7 @@ class FinalBillInvoiceV2 extends Component
             'package',
             'eventType',
             'extraServices',
+            'menuItems',
             'branch',
             'marquee',
             'hall.branch',
@@ -47,6 +48,11 @@ class FinalBillInvoiceV2 extends Component
 
         // Payments total (net posted payments excluding refunds)
         $totalPaid = (float) $this->booking->total_paid;
+
+        $hostManagedItems = $this->booking->menuItems
+            ? $this->booking->menuItems->filter(fn ($m) => ! empty($m->pivot->managed_by_host))->values()
+            : collect();
+        $hostDeductionAmount = $this->booking->no_food ? 0.00 : (float) ($billing->host_deduction_amount ?? 0);
 
         $invoicedVendorTotal = (float) $vendorSalesList->sum('sale_amount');
         $grandTotal = (float) ($billing->grand_total ?? 0) + $invoicedVendorTotal;
@@ -113,6 +119,8 @@ class FinalBillInvoiceV2 extends Component
             'isFinal' => $isFinal,
             'billing' => $billing,
             'addonsList' => $addonsList,
+            'hostManagedItems' => $hostManagedItems,
+            'hostDeductionAmount' => $hostDeductionAmount,
             'vendorSalesList' => $vendorSalesList,
             'totalPaid' => $totalPaid,
             'grandTotal' => $grandTotal,

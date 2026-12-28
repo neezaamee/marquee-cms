@@ -61,6 +61,7 @@ class BookingView extends Component
     public $fbPerPlatePrice = 0.00;
     public $fbHallCharges = 0.00;
     public $fbExtraCharges = 0.00;
+    public $fbHostDeductionAmount = 0.00;
     public $fbDiscountAmount = 0.00;
     public $fbApplyTax = false;
     public $fbTaxRate = 13.00;
@@ -68,6 +69,7 @@ class BookingView extends Component
     public $fbVendorCharges = 0.00;
     public $fbNotes = '';
     public $fbAddonsList = []; // Array of ['service_name' => string, 'unit_price' => float, 'quantity' => int, 'total_price' => float]
+    public $fbHostManagedItems = []; // Array of ['pivot_id' => int, 'menu_item_id' => int, 'item_name' => string, 'host_deduction_type' => string, 'host_deduction_value' => float, 'computed_deduction' => float]
     public $newAddonName = '';
     public $newAddonPrice = 0.00;
     public $newAddonQty = 1;
@@ -960,6 +962,23 @@ class BookingView extends Component
             }
         }
         
+        $booking->loadMissing('menuItems');
+        $this->fbHostManagedItems = [];
+        foreach ($booking->menuItems as $mItem) {
+            if (! empty($mItem->pivot->managed_by_host)) {
+                $dType = $mItem->pivot->host_deduction_type ?? 'flat';
+                $dVal = (float) ($mItem->pivot->host_deduction_value ?? 0.00);
+                $this->fbHostManagedItems[] = [
+                    'pivot_id' => $mItem->pivot->id,
+                    'menu_item_id' => $mItem->id,
+                    'item_name' => $mItem->item_name,
+                    'host_deduction_type' => $dType,
+                    'host_deduction_value' => $dVal,
+                    'computed_deduction' => \App\Services\BookingPricingService::calculateHostItemDeduction(true, $dType, $dVal, (int) $this->fbGuestCount),
+                ];
+            }
+        }
+
         $this->recalculateFinalBill();
         $this->showFinalBillModal = true;
     }
@@ -990,8 +1009,21 @@ class BookingView extends Component
             ->sum('sale_amount');
         $this->fbVendorCharges = $vendorCharges;
 
-        // Event services subtotal before discount and tax
-        $subtotal = $packageAmount + $this->fbHallCharges + $this->fbExtraCharges;
+        $hostDeductionSum = 0.00;
+        foreach ($this->fbHostManagedItems as &$hItem) {
+            $dType = ($hItem['host_deduction_type'] ?? 'flat') === 'per_plate' ? 'per_plate' : 'flat';
+            $dVal = is_numeric($hItem['host_deduction_value'] ?? null) ? max(0, (float) $hItem['host_deduction_value']) : 0.00;
+            $computed = $this->booking->no_food
+                ? 0.00
+                : \App\Services\BookingPricingService::calculateHostItemDeduction(true, $dType, $dVal, $this->fbGuestCount);
+            $hItem['computed_deduction'] = $computed;
+            $hostDeductionSum += $computed;
+        }
+        unset($hItem);
+        $this->fbHostDeductionAmount = round($hostDeductionSum, 2);
+
+        // Event services subtotal after before-tax host deduction, before final discount
+        $subtotal = max(0.00, $packageAmount + $this->fbHallCharges + $this->fbExtraCharges - $this->fbHostDeductionAmount);
         
         // Taxable base excludes vendor charges (tax is NOT applied on service providers)
         $taxableAmount = max(0, $subtotal);
@@ -1030,6 +1062,11 @@ class BookingView extends Component
     }
 
     public function updatedFbTaxRate()
+    {
+        $this->recalculateFinalBill();
+    }
+
+    public function updatedFbHostManagedItems()
     {
         $this->recalculateFinalBill();
     }
@@ -1103,7 +1140,7 @@ class BookingView extends Component
         ]);
 
         $packageAmount = $this->booking->no_food ? 0.00 : ($this->fbGuestCount * $this->fbPerPlatePrice);
-        $subtotal = $packageAmount + $this->fbHallCharges + $this->fbExtraCharges;
+        $subtotal = max(0.00, $packageAmount + $this->fbHallCharges + $this->fbExtraCharges - $this->fbHostDeductionAmount);
         // Discount is calculated in last, deducted from the total charges
         $grandTotal = max(0.00, $subtotal + $this->fbTaxAmount + $this->booking->security_deposit - $this->fbDiscountAmount);
 
@@ -1125,6 +1162,7 @@ class BookingView extends Component
                 'hall_charges' => $this->fbHallCharges,
                 'extra_charges' => $this->fbExtraCharges,
                 'vendor_charges' => $this->fbVendorCharges,
+                'host_deduction_amount' => $this->fbHostDeductionAmount,
                 'discount_amount' => $this->fbDiscountAmount,
                 'tax_rate' => $effectiveTaxRate,
                 'tax_amount' => $this->fbTaxAmount,
@@ -1133,6 +1171,18 @@ class BookingView extends Component
                 'notes' => $this->fbNotes ?: null,
                 'created_by' => auth()->id(),
             ]);
+
+            // Persist any host-managed dish deduction adjustments back to pivot rows
+            foreach ($this->fbHostManagedItems as $hItem) {
+                if (! empty($hItem['pivot_id'])) {
+                    \App\Models\BookingMenuItem::where('id', $hItem['pivot_id'])
+                        ->where('booking_id', $this->booking->id)
+                        ->update([
+                            'host_deduction_type' => ($hItem['host_deduction_type'] ?? 'flat') === 'per_plate' ? 'per_plate' : 'flat',
+                            'host_deduction_value' => max(0, (float) ($hItem['host_deduction_value'] ?? 0)),
+                        ]);
+                }
+            }
 
             // Save final bill addons
             foreach ($this->fbAddonsList as $addon) {
@@ -1157,6 +1207,7 @@ class BookingView extends Component
                 'package_amount' => $packageAmount,
                 'hall_charges' => $this->fbHallCharges,
                 'extra_charges' => $this->fbExtraCharges,
+                'host_deduction_amount' => $this->fbHostDeductionAmount,
                 'discount_amount' => $this->fbDiscountAmount,
                 'tax_rate' => $effectiveTaxRate,
                 'tax_amount' => $this->fbTaxAmount,

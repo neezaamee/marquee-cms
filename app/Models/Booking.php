@@ -39,6 +39,7 @@ class Booking extends Model
         'package_amount',
         'hall_charges',
         'extra_charges',
+        'host_deduction_amount',
         'discount_amount',
         'security_deposit',
         'tax_amount',
@@ -88,6 +89,7 @@ class Booking extends Model
         'package_amount' => 'float',
         'hall_charges' => 'float',
         'extra_charges' => 'float',
+        'host_deduction_amount' => 'float',
         'discount_amount' => 'float',
         'security_deposit' => 'float',
         'tax_amount' => 'float',
@@ -468,7 +470,7 @@ class Booking extends Model
     public function menuItems(): BelongsToMany
     {
         return $this->belongsToMany(MenuItem::class, 'booking_menu_items')
-                    ->withPivot(['id', 'custom_note', 'managed_by_host', 'sort_order'])
+                    ->withPivot(['id', 'custom_note', 'managed_by_host', 'host_deduction_type', 'host_deduction_value', 'sort_order'])
                     ->withTimestamps()
                     ->orderBy('booking_menu_items.sort_order', 'asc')
                     ->orderBy('booking_menu_items.id', 'asc');

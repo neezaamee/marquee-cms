@@ -270,6 +270,27 @@
                         @empty
                         @endforelse
 
+                        <!-- 3B. Host-Managed Items Credit (Deducted Before Tax) -->
+                        @if($hostDeductionAmount > 0)
+                            <tr class="table-warning-subtle">
+                                <td class="px-3 align-middle">
+                                    <h6 class="mb-0 text-dark fw-bold fs-11">Less: Host-Supplied Menu Items Credit</h6>
+                                    <p class="mb-0 text-muted fs-10">
+                                        @if($hostManagedItems->isNotEmpty())
+                                            Provided by host: {{ $hostManagedItems->pluck('item_name')->implode(', ') }} (Applied before tax)
+                                        @else
+                                            Items provided by customer (Applied before tax)
+                                        @endif
+                                    </p>
+                                </td>
+                                <td class="align-middle text-center font-monospace">Credit</td>
+                                <td class="align-middle text-end font-monospace">—</td>
+                                <td class="align-middle text-end px-3 font-monospace fw-bold text-danger">
+                                    - {{ number_format($hostDeductionAmount, 2) }}
+                                </td>
+                            </tr>
+                        @endif
+
                         <!-- 4. Direct / Invoiced Vendor Services -->
                         @forelse($vendorSalesList as $vs)
                             <tr>
@@ -347,6 +368,14 @@
                 <!-- Right Side: Financial Summary Box (Falcon Style Right-Aligned) -->
                 <div class="col-5 col-md-5 col-print-summary">
                     <table class="table table-sm table-borderless fs-11 text-end mb-0">
+                        @if($hostDeductionAmount > 0)
+                            <tr class="text-danger">
+                                <th class="px-0">Less: By-Host Items (Before Tax):</th>
+                                <td class="fw-bold font-monospace px-0">
+                                    - {{ number_format($hostDeductionAmount, 2) }}
+                                </td>
+                            </tr>
+                        @endif
                         <tr>
                             <th class="text-700 px-0">Event Services Subtotal:</th>
                             <td class="fw-semi-bold font-monospace px-0 text-dark">

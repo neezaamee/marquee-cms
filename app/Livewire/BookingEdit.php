@@ -53,6 +53,7 @@ class BookingEdit extends Component
     public $taxRate = 13.00;
 
     public $packageAmount = 0.00;
+    public $hostDeductionAmount = 0.00;
     public $subtotal = 0.00;
     public $taxAmount = 0.00;
     public $grandTotal = 0.00;
@@ -278,6 +279,8 @@ class BookingEdit extends Component
                 'urdu_name' => $item->urdu_name,
                 'custom_note' => $item->pivot->custom_note ?? '',
                 'managed_by_host' => (bool)($item->pivot->managed_by_host ?? false),
+                'host_deduction_type' => $item->pivot->host_deduction_type ?? 'flat',
+                'host_deduction_value' => (float) ($item->pivot->host_deduction_value ?? 0.00),
             ];
         }
     }
@@ -1008,11 +1011,16 @@ class BookingEdit extends Component
         $this->securityDeposit = is_numeric($this->securityDeposit) ? floatval($this->securityDeposit) : 0.00;
         $this->taxRate = is_numeric($this->taxRate) ? floatval($this->taxRate) : 0.00;
 
+        $this->hostDeductionAmount = $this->noFood
+            ? 0.00
+            : BookingPricingService::sumHostDeductions($this->bookingMenuItems, $this->guestCount);
+
         $pricing = BookingPricingService::calculate([
             'guest_count' => $this->guestCount,
             'per_plate_price' => $this->perPlatePrice,
             'hall_charges' => $this->hallCharges,
             'extra_charges' => $this->extraCharges,
+            'host_deduction_amount' => $this->hostDeductionAmount,
             'discount_amount' => $this->discountAmount,
             'security_deposit' => $this->securityDeposit,
             'tax_rate' => $this->taxRate,
@@ -1022,6 +1030,11 @@ class BookingEdit extends Component
         $this->subtotal = $pricing['subtotal'];
         $this->taxAmount = $pricing['tax_amount'];
         $this->grandTotal = $pricing['grand_total'];
+    }
+
+    public function updatedBookingMenuItems()
+    {
+        $this->recalculatePrices();
     }
 
     /**
@@ -1194,6 +1207,7 @@ class BookingEdit extends Component
                     'package_amount' => $this->packageAmount,
                     'hall_charges' => $this->hallCharges,
                     'extra_charges' => $this->extraCharges,
+                    'host_deduction_amount' => $this->hostDeductionAmount,
                     'discount_amount' => $this->discountAmount,
                     'security_deposit' => $this->securityDeposit,
                     'tax_amount' => $this->taxAmount,
@@ -1241,6 +1255,8 @@ class BookingEdit extends Component
                         'menu_item_id' => $menuItem['id'],
                         'custom_note' => $menuItem['custom_note'] ?: null,
                         'managed_by_host' => !empty($menuItem['managed_by_host']),
+                        'host_deduction_type' => ($menuItem['host_deduction_type'] ?? 'flat') === 'per_plate' ? 'per_plate' : 'flat',
+                        'host_deduction_value' => !empty($menuItem['managed_by_host']) ? max(0, (float) ($menuItem['host_deduction_value'] ?? 0)) : 0.00,
                         'sort_order' => $index,
                     ]);
 

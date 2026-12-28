@@ -480,6 +480,12 @@
                                 <td class="summary-value">Rs. {{ number_format($billing->extra_charges, 2) }}</td>
                             </tr>
                         @endif
+                        @if(($billing->host_deduction_amount ?? 0) > 0)
+                            <tr>
+                                <td class="summary-label" style="color: #b91c1c;">Less: By-Host Items (Before Tax):</td>
+                                <td class="summary-value" style="color: #b91c1c;">- Rs. {{ number_format($billing->host_deduction_amount, 2) }}</td>
+                            </tr>
+                        @endif
                         <tr>
                             <td class="summary-label" style="font-weight: bold; border-top: 1px solid #dee2e6;">Event Subtotal:</td>
                             <td class="summary-value" style="border-top: 1px solid #dee2e6;">Rs. {{ number_format($billing->subtotal, 2) }}</td>

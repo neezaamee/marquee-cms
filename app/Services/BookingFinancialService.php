@@ -1039,9 +1039,10 @@ class BookingFinancialService
         if ($booking->finalBill) {
             $fb = $booking->finalBill;
             $packageAmount = $booking->no_food ? 0.00 : ((int) $fb->guest_count * (float) $fb->per_plate_price);
+            $hostDeduction = $booking->no_food ? 0.00 : (float) ($fb->host_deduction_amount ?? 0);
             
-            // Marquee event sales subtotal (strictly catering, hall, and extra services before discount)
-            $eventSubtotal = max(0, $packageAmount + (float) $fb->hall_charges + (float) $fb->extra_charges);
+            // Marquee event sales subtotal (catering, hall, and extra services minus before-tax host item deduction)
+            $eventSubtotal = max(0, $packageAmount + (float) $fb->hall_charges + (float) $fb->extra_charges - $hostDeduction);
             
             $taxRate = 0.00;
             if ($fb->tax_rate !== null) {
@@ -1083,7 +1084,8 @@ class BookingFinancialService
             ]);
         } else {
             $packageAmount = $booking->no_food ? 0.00 : ((int) $booking->guest_count * (float) $booking->per_plate_price);
-            $eventSubtotal = max(0, $packageAmount + (float) $booking->hall_charges + (float) $booking->extra_charges - (float) $booking->discount_amount);
+            $hostDeduction = $booking->no_food ? 0.00 : (float) ($booking->host_deduction_amount ?? 0);
+            $eventSubtotal = max(0, $packageAmount + (float) $booking->hall_charges + (float) $booking->extra_charges - $hostDeduction - (float) $booking->discount_amount);
             
             $taxRate = 0.00;
             if ($booking->tax_rate !== null) {

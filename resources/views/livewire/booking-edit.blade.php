@@ -503,9 +503,7 @@
                                                             <td>
                                                                 <input type="text" class="form-control form-control-sm" placeholder="No instructions" wire:model="bookingMenuItems.{{ $idx }}.custom_note" />
                                                             </td>
-                                                            <td class="text-center align-middle">
-                                                                <input class="form-check-input" type="checkbox" wire:model.live="bookingMenuItems.{{ $idx }}.managed_by_host" id="edit_managed_by_host_{{ $idx }}" {{ $noFood ? 'disabled checked' : '' }} />
-                                                            </td>
+                                                            @include('livewire.partials.host-managed-dish-cell', ['idx' => $idx, 'item' => $item, 'noFood' => $noFood, 'idPrefix' => 'edit'])
                                                             <td class="align-middle text-center">
                                                                 <div class="d-flex justify-content-center align-items-center gap-2">
                                                                     <button type="button" class="btn btn-sm btn-link text-primary p-0" wire:click="openReplaceDishModal({{ $idx }})" title="Replace / Swap this dish">
@@ -563,6 +561,12 @@
                                     <span>Extra Setup Fee:</span>
                                     <span class="font-monospace">Rs. {{ number_format($extraCharges, 2) }}</span>
                                 </div>
+                                @if($hostDeductionAmount > 0)
+                                    <div class="d-flex justify-content-between text-warning-emphasis mb-1">
+                                        <span>Less: By-Host Items (Before Tax):</span>
+                                        <span class="font-monospace">- Rs. {{ number_format($hostDeductionAmount, 2) }}</span>
+                                    </div>
+                                @endif
                                 <div class="d-flex justify-content-between text-danger mb-2 border-bottom pb-1">
                                     <span>Discount Allowed:</span>
                                     <span class="font-monospace">- Rs. {{ number_format($discountAmount, 2) }}</span>

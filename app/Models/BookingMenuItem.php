@@ -15,6 +15,15 @@ class BookingMenuItem extends Model
         'menu_item_id',
         'custom_note',
         'managed_by_host',
+        'host_deduction_type',
+        'host_deduction_value',
+        'sort_order',
+    ];
+
+    protected $casts = [
+        'managed_by_host' => 'boolean',
+        'host_deduction_value' => 'float',
+        'sort_order' => 'integer',
     ];
 
     /**

@@ -1336,6 +1336,51 @@
                             </div>
                         </div>
 
+                        <!-- Host-Managed Menu Items Credit (Deducted Before Tax) -->
+                        @if(!$booking->no_food && count($fbHostManagedItems) > 0)
+                            <div class="card mb-3 bg-light border border-warning-subtle">
+                                <div class="card-header bg-200 py-2 d-flex justify-content-between align-items-center">
+                                    <h7 class="mb-0 fw-bold fs-11 text-800">
+                                        <span class="fas fa-minus-circle me-1 text-warning"></span>Host-Supplied Menu Items Credit (Deducted Before Tax)
+                                    </h7>
+                                    <span class="badge badge-subtle-warning rounded-pill fs-11">Applied Before Tax</span>
+                                </div>
+                                <div class="card-body p-2 fs-11">
+                                    <div class="table-responsive">
+                                        <table class="table table-sm table-borderless mb-0 align-middle">
+                                            <thead>
+                                                <tr class="text-600 border-bottom">
+                                                    <th>Dish (By Host)</th>
+                                                    <th style="width: 120px;">Deduction Mode</th>
+                                                    <th style="width: 140px;">Rate / Flat (Rs.)</th>
+                                                    <th class="text-end" style="width: 120px;">Total Credit</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @foreach($fbHostManagedItems as $hIdx => $hItem)
+                                                    <tr>
+                                                        <td class="fw-bold text-dark">{{ $hItem['item_name'] }}</td>
+                                                        <td>
+                                                            <select wire:model.live="fbHostManagedItems.{{ $hIdx }}.host_deduction_type" class="form-select form-select-sm fs-11">
+                                                                <option value="flat">Flat Amount</option>
+                                                                <option value="per_plate">Per Plate</option>
+                                                            </select>
+                                                        </td>
+                                                        <td>
+                                                            <input wire:model.live="fbHostManagedItems.{{ $hIdx }}.host_deduction_value" type="number" step="0.01" min="0" class="form-control form-control-sm text-end font-monospace" placeholder="0.00" />
+                                                        </td>
+                                                        <td class="text-end font-monospace fw-bold text-warning-emphasis">
+                                                            - Rs. {{ number_format((float) ($hItem['computed_deduction'] ?? 0), 2) }}
+                                                        </td>
+                                                    </tr>
+                                                @endforeach
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        @endif
+
                         <!-- Sales Tax Option Switch -->
                         <div class="card mb-3 bg-light border">
                             <div class="card-header bg-200 py-2 d-flex justify-content-between align-items-center">
@@ -1399,13 +1444,14 @@
                             $cPerPlatePrice = (float) ($fbPerPlatePrice ?? 0);
                             $cHallCharges = (float) ($fbHallCharges ?? 0);
                             $cExtraCharges = (float) ($fbExtraCharges ?? 0);
+                            $cHostDeduction = $booking->no_food ? 0.00 : (float) ($fbHostDeductionAmount ?? 0);
                             $cVendorCharges = (float) ($fbVendorCharges ?? 0);
                             $cDiscountAmount = (float) ($fbDiscountAmount ?? 0);
                             $cTaxAmount = (float) ($fbTaxAmount ?? 0);
                             $cSecurityDeposit = (float) ($booking->security_deposit ?? 0);
 
                             $cPackageAmount = $booking->no_food ? 0.00 : ($cGuestCount * $cPerPlatePrice);
-                            $cServicesSubtotal = $cPackageAmount + $cHallCharges + $cExtraCharges;
+                            $cServicesSubtotal = max(0.00, $cPackageAmount + $cHallCharges + $cExtraCharges - $cHostDeduction);
                             $cTotalBeforeDiscount = $cServicesSubtotal + $cTaxAmount + $cSecurityDeposit;
                             $cEventGrandTotal = max(0.00, $cTotalBeforeDiscount - $cDiscountAmount);
                             $fbCalculatedTotalBill = $cEventGrandTotal + $cVendorCharges;
@@ -1425,6 +1471,12 @@
                                 <span>Extra Add-ons:</span>
                                 <span class="fw-bold font-monospace">Rs. {{ number_format($cExtraCharges, 2) }}</span>
                             </div>
+                            @if($cHostDeduction > 0)
+                                <div class="d-flex justify-content-between mb-1 text-warning-emphasis fw-bold">
+                                    <span>Less: Host-Supplied Menu Credit (Before Tax):</span>
+                                    <span class="font-monospace">- Rs. {{ number_format($cHostDeduction, 2) }}</span>
+                                </div>
+                            @endif
                             <div class="d-flex justify-content-between border-top pt-1 mb-1">
                                 <span class="fw-bold">Event Services Subtotal:</span>
                                 <span class="fw-bold font-monospace">Rs. {{ number_format($cServicesSubtotal, 2) }}</span>

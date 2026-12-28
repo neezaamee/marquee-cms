@@ -333,4 +333,118 @@ class PrepareFinalBillTaxTest extends TestCase
         $this->assertEquals(37000.00, (float) $booking->finalBill->tax_amount);
         $this->assertEquals(400000.00, (float) $booking->finalBill->grand_total);
     }
+
+    public function test_host_managed_dishes_deduct_flat_and_per_plate_amounts_before_tax_in_final_bill_and_invoice(): void
+    {
+        $cat = \App\Models\MenuCategory::create([
+            'marquee_id' => $this->marquee->id,
+            'category_name' => 'Main Course',
+            'category_code' => 'MC-HOST-01',
+            'status' => 'Active',
+        ]);
+
+        $dishQorma = \App\Models\MenuItem::create([
+            'marquee_id' => $this->marquee->id,
+            'category_id' => $cat->id,
+            'item_name' => 'Mutton Qorma',
+            'item_code' => 'MQ-H1',
+            'selling_price' => 500.00,
+            'status' => 'Active',
+        ]);
+
+        $dishSweet = \App\Models\MenuItem::create([
+            'marquee_id' => $this->marquee->id,
+            'category_id' => $cat->id,
+            'item_name' => 'Special Rasmalai',
+            'item_code' => 'SR-H2',
+            'selling_price' => 250.00,
+            'status' => 'Active',
+        ]);
+
+        $booking = Booking::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'customer_id' => $this->customer->id,
+            'event_type_id' => $this->eventType->id,
+            'hall_id' => $this->hall->id,
+            'slot_id' => $this->slot->id,
+            'booking_number' => 'BK-HOST-DED-001',
+            'booking_date' => now()->toDateString(),
+            'start_time' => now()->setTime(19, 0),
+            'end_time' => now()->setTime(23, 0),
+            'guest_count' => 200,
+            'per_plate_price' => 2000.00,
+            'package_amount' => 400000.00,
+            'hall_charges' => 50000.00,
+            'extra_charges' => 0.00,
+            'host_deduction_amount' => 0.00,
+            'discount_amount' => 0.00,
+            'security_deposit' => 0.00,
+            'tax_rate' => 10.00,
+            'tax_amount' => 45000.00,
+            'subtotal' => 450000.00,
+            'grand_total' => 495000.00,
+            'booking_status' => 'Confirmed',
+            'created_by' => $this->owner->id,
+        ]);
+
+        // Attach dishQorma (By Host: Rs. 250 per plate) and dishSweet (By Host: Flat Rs. 20,000)
+        $booking->menuItems()->attach($dishQorma->id, [
+            'managed_by_host' => true,
+            'host_deduction_type' => 'per_plate',
+            'host_deduction_value' => 250.00,
+            'sort_order' => 0,
+        ]);
+        $booking->menuItems()->attach($dishSweet->id, [
+            'managed_by_host' => true,
+            'host_deduction_type' => 'flat',
+            'host_deduction_value' => 20000.00,
+            'sort_order' => 1,
+        ]);
+
+        $this->actingAs($this->owner);
+
+        // Package (200 * 2,000 = 400,000) + Hall (50,000) = 450,000
+        // Host deductions: (200 * 250 = 50,000) + 20,000 = 70,000
+        // Net taxable subtotal BEFORE tax: 450,000 - 70,000 = 380,000
+        // Tax @ 10% = 38,000 (NOT 45,000!)
+        // Grand Total = 380,000 + 38,000 = 418,000
+        Livewire::test(BookingView::class, ['booking' => $booking])
+            ->call('openFinalBillModal')
+            ->assertSet('fbHostDeductionAmount', 70000.00)
+            ->assertSet('fbTaxAmount', 38000.00)
+            // Update guest count to 250 => per-plate credit scales to 62,500 + flat 20,000 = 82,500
+            // Package (250 * 2,000 = 500,000) + Hall (50,000) - 82,500 = 467,500; Tax 10% = 46,750
+            ->set('fbGuestCount', 250)
+            ->assertSet('fbHostDeductionAmount', 82500.00)
+            ->assertSet('fbTaxAmount', 46750.00)
+            ->call('saveFinalBill')
+            ->assertHasNoErrors();
+
+        $booking->refresh();
+        $finalBill = $booking->finalBill;
+        $this->assertNotNull($finalBill);
+        $this->assertEquals(82500.00, (float) $finalBill->host_deduction_amount);
+        $this->assertEquals(467500.00, (float) $finalBill->subtotal);
+        $this->assertEquals(46750.00, (float) $finalBill->tax_amount);
+        $this->assertEquals(514250.00, (float) $finalBill->grand_total);
+        $this->assertEquals(82500.00, (float) $booking->host_deduction_amount);
+
+        // syncBookingCommercialTotals preserves host deduction before tax
+        app(BookingFinancialService::class)->syncBookingCommercialTotals($booking);
+        $booking->refresh();
+        $this->assertEquals(467500.00, (float) $booking->finalBill->subtotal);
+        $this->assertEquals(46750.00, (float) $booking->finalBill->tax_amount);
+        $this->assertEquals(514250.00, (float) $booking->finalBill->grand_total);
+
+        // Final Bill Invoice V2 displays host deduction clearly
+        $this->actingAs($this->owner)
+            ->get(route('bookings.final-bill-v2', $booking->id))
+            ->assertStatus(200)
+            ->assertSee('Less: Host-Supplied Menu Items Credit')
+            ->assertSee('Mutton Qorma, Special Rasmalai')
+            ->assertSee('82,500.00')
+            ->assertSee('467,500.00')
+            ->assertSee('514,250.00');
+    }
 }
