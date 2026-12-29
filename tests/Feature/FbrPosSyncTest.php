@@ -69,11 +69,11 @@ class FbrPosSyncTest extends TestCase
 
         $this->branch = Branch::create([
             'marquee_id' => $this->marquee->id,
-            'name' => 'Lahore Gulberg Branch',
-            'address' => 'Gulberg III, Lahore',
-            'city' => 'Lahore',
-            'province' => 'Punjab',
-            'phone' => '042-35876543',
+            'name' => 'Islamabad Branch',
+            'address' => 'Blue Area, Islamabad',
+            'city' => 'Islamabad',
+            'province' => 'Islamabad Capital Territory',
+            'phone' => '051-11111111',
             'fbr_pos_id' => 'PRA-LHR-GUL-01',
             'fbr_pos_key' => 'secret_fbr_key',
             'fbr_sandbox_mode' => true,
