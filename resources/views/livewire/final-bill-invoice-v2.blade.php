@@ -18,6 +18,10 @@
                 <a href="{{ route('bookings.pdf', $booking->id) }}" class="btn btn-falcon-default btn-sm" target="_blank">
                     <span class="fas fa-file-pdf me-1 text-danger"></span> Download (.pdf)
                 </a>
+                <button type="button" wire:click="sendWhatsapp" wire:loading.attr="disabled" wire:target="sendWhatsapp" class="btn btn-success btn-sm text-white">
+                    <span wire:loading.remove wire:target="sendWhatsapp"><span class="fab fa-whatsapp me-1"></span> Send WhatsApp</span>
+                    <span wire:loading wire:target="sendWhatsapp"><span class="spinner-border spinner-border-sm me-1"></span> Sending...</span>
+                </button>
                 @if($remainingBalance > 0)
                     <a href="{{ route('bookings.show', $booking->id) }}#payment-section" class="btn btn-falcon-success btn-sm">
                         <span class="fas fa-dollar-sign me-1"></span> Receive Payment
@@ -26,6 +30,19 @@
             </div>
         </div>
     </div>
+
+    @if(session()->has('whatsapp_success'))
+        <div class="alert alert-success alert-dismissible fade show py-2 px-3 fs-12 mb-3 no-print" role="alert">
+            <span class="fab fa-whatsapp me-1"></span> {{ session('whatsapp_success') }}
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+    @if(session()->has('whatsapp_error'))
+        <div class="alert alert-danger alert-dismissible fade show py-2 px-3 fs-12 mb-3 no-print" role="alert">
+            <span class="fas fa-exclamation-triangle me-1"></span> {{ session('whatsapp_error') }}
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
 
     <!-- Main Falcon eCommerce Invoice Card -->
     <div class="card mb-3 invoice-sheet border-0 shadow-sm" id="printable-invoice">
@@ -222,30 +239,32 @@
                             </tr>
                         @endif
 
-                        <!-- 2. Venue Hall Rent -->
-                        <tr>
-                            <td class="px-3 align-middle">
-                                <h6 class="mb-0 text-dark fw-bold fs-11">
-                                    Venue Hall Charges & Facility Rent
-                                </h6>
-                                <p class="mb-0 text-muted fs-10">
-                                    Hall: {{ $booking->halls->isNotEmpty() ? $booking->halls->pluck('hall_name')->implode(', ') : ($booking->hall->hall_name ?? 'Event Hall') }}
-                                    ({{ $booking->slot->slot_name ?? 'Reserved Slot' }})
-                                </p>
-                            </td>
-                            {{--<td class="align-middle text-center">
-                                <span class="badge bg-info-subtle text-info">Hall Rent</span>
-                            </td>--}}
-                            <td class="align-middle text-center font-monospace">
-                                1 Shift
-                            </td>
-                            <td class="align-middle text-end font-monospace">
-                                {{ number_format($billing->hall_charges, 2) }}
-                            </td>
-                            <td class="align-middle text-end px-3 font-monospace fw-bold text-dark">
-                                {{ number_format($billing->hall_charges, 2) }}
-                            </td>
-                        </tr>
+                        <!-- 2. Venue Hall Rent (Shown only when rate > 0) -->
+                        @if((float) ($billing->hall_charges ?? 0) > 0)
+                            <tr>
+                                <td class="px-3 align-middle">
+                                    <h6 class="mb-0 text-dark fw-bold fs-11">
+                                        Venue Hall Charges & Facility Rent
+                                    </h6>
+                                    <p class="mb-0 text-muted fs-10">
+                                        Hall: {{ $booking->halls->isNotEmpty() ? $booking->halls->pluck('hall_name')->implode(', ') : ($booking->hall->hall_name ?? 'Event Hall') }}
+                                        ({{ $booking->slot->slot_name ?? 'Reserved Slot' }})
+                                    </p>
+                                </td>
+                                {{--<td class="align-middle text-center">
+                                    <span class="badge bg-info-subtle text-info">Hall Rent</span>
+                                </td>--}}
+                                <td class="align-middle text-center font-monospace">
+                                    1 Shift
+                                </td>
+                                <td class="align-middle text-end font-monospace">
+                                    {{ number_format($billing->hall_charges, 2) }}
+                                </td>
+                                <td class="align-middle text-end px-3 font-monospace fw-bold text-dark">
+                                    {{ number_format($billing->hall_charges, 2) }}
+                                </td>
+                            </tr>
+                        @endif
 
                         <!-- 3. Extra Addons & Services -->
                         @forelse($addonsList as $addon)
@@ -387,17 +406,6 @@
                                 <th class="text-700 px-0">Applicable Tax ({{ $taxRate }}%):</th>
                                 <td class="fw-semi-bold font-monospace px-0 text-dark">
                                     {{ number_format($billing->tax_amount, 2) }}
-                                </td>
-                            </tr>
-                        @endif
-                        @php
-                            $invoicedVendorTotal = (float) $vendorSalesList->sum('sale_amount');
-                        @endphp
-                        @if($invoicedVendorTotal > 0)
-                            <tr>
-                                <th class="text-700 px-0">Service Providers (Facilitated):</th>
-                                <td class="fw-semi-bold font-monospace px-0 text-dark">
-                                    Rs. {{ number_format($invoicedVendorTotal, 2) }}
                                 </td>
                             </tr>
                         @endif
@@ -733,6 +741,25 @@
             background-color: #f0f7ff !important;
         }
 
+        /* Enhanced Screen Readability for Final Bill / Sales Tax Invoice */
+        #printable-invoice .fs-10 {
+            font-size: 12px !important;
+        }
+        #printable-invoice .fs-11 {
+            font-size: 13.5px !important;
+        }
+        #printable-invoice .fs-12 {
+            font-size: 14.5px !important;
+        }
+        #printable-invoice .fs-13 {
+            font-size: 15.5px !important;
+        }
+        #printable-invoice .table-sm th,
+        #printable-invoice .table-sm td {
+            font-size: 13.5px !important;
+            line-height: 1.38 !important;
+        }
+
         @media print {
             html, body {
                 background: #fff !important;
@@ -895,14 +922,19 @@
 
             /* Professional Typography Calibration (Crisp, High-Contrast & Legible) */
             body {
-                font-size: 9pt !important;
-                line-height: 1.25 !important;
+                font-size: 10.2pt !important;
+                line-height: 1.32 !important;
             }
 
-            h2 { font-size: 14pt !important; margin-bottom: 2px !important; }
-            h3 { font-size: 12pt !important; margin-bottom: 2px !important; }
-            h5 { font-size: 10.5pt !important; margin-bottom: 2px !important; }
-            h6 { font-size: 9pt !important; margin-bottom: 2px !important; }
+            h2 { font-size: 15.5pt !important; margin-bottom: 2px !important; }
+            h3 { font-size: 13.5pt !important; margin-bottom: 2px !important; }
+            h5 { font-size: 11.5pt !important; margin-bottom: 2px !important; }
+            h6 { font-size: 10.5pt !important; margin-bottom: 2px !important; }
+
+            #printable-invoice .fs-10 { font-size: 9.2pt !important; }
+            #printable-invoice .fs-11 { font-size: 10pt !important; }
+            #printable-invoice .fs-12 { font-size: 10.8pt !important; }
+            #printable-invoice .fs-13 { font-size: 11.8pt !important; }
 
             hr {
                 margin: 5px 0 !important;
@@ -916,8 +948,8 @@
 
             .table-sm th,
             .table-sm td {
-                padding: 2.5px 5px !important;
-                font-size: 8.5pt !important;
+                padding: 3.5px 6px !important;
+                font-size: 9.8pt !important;
                 vertical-align: middle !important;
             }
 
@@ -936,9 +968,9 @@
 
             .bg-primary th {
                 color: #fff !important;
-                font-size: 8.8pt !important;
+                font-size: 10pt !important;
                 font-weight: 700 !important;
-                padding: 3.5px 5px !important;
+                padding: 4.5px 6px !important;
             }
 
             .alert {
@@ -953,7 +985,7 @@
                 print-color-adjust: exact !important;
                 border: 1px solid #bbb !important;
                 padding: 1.5px 4px !important;
-                font-size: 7.5pt !important;
+                font-size: 8.5pt !important;
             }
 
             /* Prevent awkward multi-page breaks */
@@ -965,46 +997,46 @@
             /* Specific Paper Auto-Fit Calibrations */
             /* Letter Paper Format */
             .print-letter {
-                font-size: 8.6pt !important;
+                font-size: 9.8pt !important;
             }
             .print-letter .table-sm th,
             .print-letter .table-sm td {
-                padding: 2px 4px !important;
-                font-size: 8pt !important;
+                padding: 3px 5px !important;
+                font-size: 9.2pt !important;
             }
-            .print-letter h2 { font-size: 13pt !important; }
+            .print-letter h2 { font-size: 14.5pt !important; }
 
             /* Legal Paper Format */
             .print-legal {
-                font-size: 9.5pt !important;
+                font-size: 10.6pt !important;
             }
             .print-legal .table-sm th,
             .print-legal .table-sm td {
-                padding: 3px 6px !important;
-                font-size: 9pt !important;
+                padding: 3.5px 6px !important;
+                font-size: 10pt !important;
             }
 
             /* Executive Paper Format */
             .print-executive {
-                font-size: 8.5pt !important;
+                font-size: 9.6pt !important;
             }
             .print-executive .table-sm th,
             .print-executive .table-sm td {
-                padding: 2px 4px !important;
-                font-size: 8pt !important;
+                padding: 3px 5px !important;
+                font-size: 9pt !important;
             }
 
             /* A5 Compact Half-Sheet Format */
             .print-a5 {
-                font-size: 7.2pt !important;
+                font-size: 8.2pt !important;
             }
-            .print-a5 h2 { font-size: 10.5pt !important; }
-            .print-a5 h5 { font-size: 8.5pt !important; }
-            .print-a5 h6 { font-size: 7.5pt !important; }
+            .print-a5 h2 { font-size: 11.5pt !important; }
+            .print-a5 h5 { font-size: 9.5pt !important; }
+            .print-a5 h6 { font-size: 8.5pt !important; }
             .print-a5 .table-sm th,
             .print-a5 .table-sm td {
-                padding: 1.5px 3px !important;
-                font-size: 6.8pt !important;
+                padding: 2px 4px !important;
+                font-size: 7.8pt !important;
             }
             .print-a5 img {
                 max-height: 40px !important;
@@ -1012,7 +1044,7 @@
 
             /* Landscape Auto-Fit Format */
             .print-landscape {
-                font-size: 8.5pt !important;
+                font-size: 9.6pt !important;
             }
         }
     </style>

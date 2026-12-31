@@ -81,6 +81,32 @@ Route::middleware('signed')->group(function () {
         $payNo = $payment->payment_number ?: ('PAY-' . $payment->id);
         return $pdf->stream('Payment_Receipt_' . $payNo . '.pdf');
     })->name('payments.signed-pdf');
+
+    Route::get('share/vendors/{vendor}/ledger/pdf', function (\Illuminate\Http\Request $request, \App\Models\Vendor $vendor) {
+        $payload = app(\App\Services\WhatsappService::class)->buildVendorLedgerPdfPayload(
+            $vendor,
+            $request->query('date_from'),
+            $request->query('date_to')
+        );
+        return response($payload['binary'], 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="Vendor_Ledger_' . ($vendor->vendor_code ?: $vendor->id) . '.pdf"',
+        ]);
+    })->name('vendors.ledger.signed-pdf');
+
+    Route::get('share/suppliers/{supplier}/ledger/pdf', function (\App\Models\Supplier $supplier) {
+        $marquee = $supplier->marquee ?? \App\Models\Marquee::find($supplier->marquee_id);
+        $ledgers = \App\Models\SupplierLedger::where('supplier_id', $supplier->id)
+            ->with('purchaseInvoice')
+            ->orderBy('transaction_date', 'asc')
+            ->orderByRaw("CASE WHEN reference_type = 'OpeningBalance' THEN 0 ELSE 1 END ASC")
+            ->orderBy('id', 'asc')
+            ->get();
+        $isPdf = true;
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('inventory.supplier-ledger-pdf', compact('supplier', 'ledgers', 'marquee', 'isPdf'))
+            ->setPaper('a4', 'portrait');
+        return $pdf->stream('Supplier_Ledger_' . ($supplier->supplier_code ?: $supplier->id) . '.pdf');
+    })->name('suppliers.ledger.signed-pdf');
 });
 
 // Authentication Guest Routes
@@ -820,6 +846,22 @@ Route::middleware(['auth', 'user.active'])->group(function () {
             Route::get('service-providers/agreements', \App\Livewire\VendorAgreementManager::class)->name('vendor-agreements.index');
             Route::get('service-providers/sales', \App\Livewire\VendorSaleManager::class)->name('vendor-sales.index');
             Route::get('service-providers/ledger', \App\Livewire\VendorLedgerView::class)->name('vendor-ledger.index');
+            Route::get('service-providers/{vendor}/ledger/pdf', function (\Illuminate\Http\Request $request, \App\Models\Vendor $vendor) {
+                $user = auth()->user();
+                abort_unless(
+                    $user && ($user->isSuperAdmin() || ($user->hasAccessToMarquee($vendor->marquee_id))),
+                    403
+                );
+                $payload = app(\App\Services\WhatsappService::class)->buildVendorLedgerPdfPayload(
+                    $vendor,
+                    $request->query('date_from'),
+                    $request->query('date_to')
+                );
+                return response($payload['binary'], 200, [
+                    'Content-Type' => 'application/pdf',
+                    'Content-Disposition' => 'inline; filename="Vendor_Ledger_' . ($vendor->vendor_code ?: $vendor->id) . '.pdf"',
+                ]);
+            })->name('vendors.ledger.pdf');
             Route::get('service-providers/settlements', \App\Livewire\VendorSettlementManager::class)->name('vendor-settlements.index');
             Route::get('service-providers/reports', \App\Livewire\VendorReports::class)->name('vendor-reports.index');
             Route::get('service-providers/{vendor}', \App\Livewire\VendorDetail::class)->name('vendors.show');

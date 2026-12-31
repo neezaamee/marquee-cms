@@ -875,10 +875,6 @@
                         </tr>
 
                         @if($fbVendorTotal > 0)
-                            <tr class="fs-11 text-muted">
-                                <td class="px-0 pt-2">+ Service Providers (Facilitated):</td>
-                                <td class="px-0 text-end pt-2 fw-semi-bold">Rs. {{ number_format($fbVendorTotal, 2) }}</td>
-                            </tr>
                             <tr class="fs-9 fw-black text-success border-bottom">
                                 <td class="px-0 py-2">Total Invoiced to Customer:</td>
                                 <td class="px-0 text-end py-2">Rs. {{ number_format($booking->finalBill->grand_total + $fbVendorTotal, 2) }}</td>
@@ -962,10 +958,6 @@
                         </tr>
 
                         @if($origVendorTotal > 0)
-                            <tr class="fs-11 text-muted">
-                                <td class="px-0 pt-1">+ Service Providers (Facilitated):</td>
-                                <td class="px-0 text-end pt-1 fw-semi-bold">Rs. {{ number_format($origVendorTotal, 2) }}</td>
-                            </tr>
                             <tr class="fs-9 fw-black text-success border-bottom">
                                 <td class="px-0 py-2">Total Invoiced to Customer:</td>
                                 <td class="px-0 text-end py-2">Rs. {{ number_format($booking->grand_total + $origVendorTotal, 2) }}</td>
@@ -1506,10 +1498,6 @@
                                 <span class="font-monospace">Rs. {{ number_format($cEventGrandTotal, 2) }}</span>
                             </div>
                             @if($cVendorCharges > 0)
-                                <div class="d-flex justify-content-between mt-1 text-muted">
-                                    <span>+ Service Providers (Facilitated):</span>
-                                    <span class="font-monospace fw-bold">Rs. {{ number_format($cVendorCharges, 2) }}</span>
-                                </div>
                                 <div class="d-flex justify-content-between mt-1 text-dark fw-bold fs-13 border-top pt-1">
                                     <span>Total Invoiced to Customer:</span>
                                     <span class="font-monospace">Rs. {{ number_format($fbCalculatedTotalBill, 2) }}</span>

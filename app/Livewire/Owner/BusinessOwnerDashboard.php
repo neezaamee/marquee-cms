@@ -633,7 +633,7 @@ class BusinessOwnerDashboard extends Component
         // TODAY'S FUNCTIONS & UPCOMING PIPELINE
         // =========================================================================
         $todayEvents = (clone $bookingQuery)
-            ->with(['customer', 'hall', 'eventType', 'slot', 'branch', 'package'])
+            ->with(['customer', 'hall', 'eventType', 'slot', 'branch', 'package', 'finalBill', 'vendorSales'])
             ->whereDate('booking_date', Carbon::today()->format('Y-m-d'))
             ->whereIn('booking_status', ['Confirmed', 'Reserved', 'Completed'])
             ->orderBy('start_time', 'asc')
@@ -788,9 +788,10 @@ class BusinessOwnerDashboard extends Component
         // 6-Month Rolling Commercial & P&L Trend
         $monthlyPerformanceTrend = [];
         for ($i = 5; $i >= 0; $i--) {
-            $mStart = now()->subMonths($i)->startOfMonth()->format('Y-m-d');
-            $mEnd = now()->subMonths($i)->endOfMonth()->format('Y-m-d');
-            $mLabel = now()->subMonths($i)->format('M Y');
+            $monthAnchor = now()->startOfMonth()->subMonths($i);
+            $mStart = $monthAnchor->copy()->startOfMonth()->format('Y-m-d');
+            $mEnd = $monthAnchor->copy()->endOfMonth()->format('Y-m-d');
+            $mLabel = $monthAnchor->format('M Y');
 
             $mSales = (float) Booking::where('marquee_id', $marqueeId)
                 ->whereBetween('booking_date', [$mStart, $mEnd])

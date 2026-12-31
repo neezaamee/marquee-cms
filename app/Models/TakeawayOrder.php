@@ -105,4 +105,17 @@ class TakeawayOrder extends Model
     {
         return round(max(0.00, (float) $this->grand_total - (float) $this->paid_amount), 2);
     }
+
+    /**
+     * Determine whether this takeaway bill is still unposted and editable.
+     * Once a payment or accounting voucher is posted (or the order is Completed/Cancelled),
+     * editing is locked.
+     */
+    public function isEditable(): bool
+    {
+        return $this->status !== 'Cancelled'
+            && $this->status !== 'Completed'
+            && empty($this->journal_voucher_id)
+            && (float) $this->paid_amount <= 0;
+    }
 }

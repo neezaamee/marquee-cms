@@ -6,6 +6,7 @@ use App\Livewire\Owner\BusinessOwnerDashboard;
 use App\Livewire\SuperAdmin\SuperAdminDashboard;
 use Carbon\Carbon;
 use App\Models\Booking;
+use App\Models\BookingPayment;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Employee;
@@ -337,6 +338,100 @@ class DynamicDashboardTest extends TestCase
             ->set('filterBalance', 'outstanding')
             ->assertSee('Past Client')
             ->assertDontSee('Future Client');
+    }
+
+    /** @test */
+    public function test_owner_dashboard_six_month_trend_does_not_repeat_months_on_31st_and_today_events_show_accurate_payment_status()
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 31, 14, 0, 0));
+
+        try {
+            $unpaidCustomer = Customer::factory()->create(['marquee_id' => $this->marquee->id, 'first_name' => 'Unpaid', 'last_name' => 'Host']);
+            Booking::factory()->create([
+                'marquee_id' => $this->marquee->id,
+                'branch_id' => $this->branch1->id,
+                'customer_id' => $unpaidCustomer->id,
+                'booking_date' => Carbon::today()->format('Y-m-d'),
+                'grand_total' => 150000.00,
+                'advance_received' => 0.00,
+                'receivable_amount' => 0.00,
+                'is_revenue_recognized' => false,
+                'booking_status' => 'Confirmed',
+                'financial_status' => 'Pending',
+            ]);
+
+            $partialCustomer = Customer::factory()->create(['marquee_id' => $this->marquee->id, 'first_name' => 'Partial', 'last_name' => 'Host']);
+            $partialBooking = Booking::factory()->create([
+                'marquee_id' => $this->marquee->id,
+                'branch_id' => $this->branch1->id,
+                'customer_id' => $partialCustomer->id,
+                'booking_date' => Carbon::today()->format('Y-m-d'),
+                'grand_total' => 200000.00,
+                'advance_received' => 50000.00,
+                'receivable_amount' => 0.00,
+                'is_revenue_recognized' => false,
+                'booking_status' => 'Confirmed',
+                'financial_status' => 'Partially Paid',
+            ]);
+            BookingPayment::create([
+                'payment_number' => 'PAY-DASH-01',
+                'booking_id' => $partialBooking->id,
+                'amount' => 50000.00,
+                'status' => 'posted',
+                'payment_date' => Carbon::today()->format('Y-m-d'),
+                'payment_method' => 'Cash',
+                'payment_type' => 'advance',
+                'recorded_by' => $this->businessOwner->id,
+            ]);
+
+            $paidCustomer = Customer::factory()->create(['marquee_id' => $this->marquee->id, 'first_name' => 'Settled', 'last_name' => 'Host']);
+            $paidBooking = Booking::factory()->create([
+                'marquee_id' => $this->marquee->id,
+                'branch_id' => $this->branch1->id,
+                'customer_id' => $paidCustomer->id,
+                'booking_date' => Carbon::today()->format('Y-m-d'),
+                'grand_total' => 100000.00,
+                'advance_received' => 100000.00,
+                'receivable_amount' => 0.00,
+                'is_revenue_recognized' => false,
+                'booking_status' => 'Confirmed',
+                'financial_status' => 'Fully Paid',
+            ]);
+            BookingPayment::create([
+                'payment_number' => 'PAY-DASH-02',
+                'booking_id' => $paidBooking->id,
+                'amount' => 100000.00,
+                'status' => 'posted',
+                'payment_date' => Carbon::today()->format('Y-m-d'),
+                'payment_method' => 'Cash',
+                'payment_type' => 'advance',
+                'recorded_by' => $this->businessOwner->id,
+            ]);
+
+            Livewire::actingAs($this->businessOwner)
+                ->test(BusinessOwnerDashboard::class)
+                ->assertViewHas('monthlyPerformanceTrend', function ($trend) {
+                    $months = array_column($trend, 'month');
+                    return $months === ['Jul 2026', 'Aug 2026', 'Sep 2026', 'Oct 2026', 'Nov 2026', 'Dec 2026'];
+                })
+                ->assertSee('Unpaid Host')
+                ->assertSee('Unpaid')
+                ->assertSee('Partially Paid')
+                ->assertSee('Fully Paid')
+                ->assertSee('Due: Rs. 150,000');
+
+            // Verify when ONLY an unpaid booking exists today, 'Fully Paid' does not appear
+            $partialBooking->delete();
+            $paidBooking->delete();
+
+            Livewire::actingAs($this->businessOwner)
+                ->test(BusinessOwnerDashboard::class)
+                ->assertSee('Unpaid Host')
+                ->assertSee('Unpaid')
+                ->assertDontSee('Fully Paid');
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }
 

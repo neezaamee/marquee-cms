@@ -5,7 +5,12 @@ namespace App\Services;
 use App\Models\Booking;
 use App\Models\BookingPayment;
 use App\Models\Customer;
+use App\Models\Marquee;
 use App\Models\Quotation;
+use App\Models\Supplier;
+use App\Models\SupplierLedger;
+use App\Models\Vendor;
+use App\Models\VendorLedger;
 use App\Models\WhatsappLog;
 use App\Models\WhatsappSetting;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -87,6 +92,26 @@ class WhatsappService
     {
         return URL::temporarySignedRoute('payments.signed-pdf', now()->addDays(7), [
             'payment' => $payment->id,
+        ]);
+    }
+
+    public function signedVendorLedgerPdfUrl(Vendor $vendor, ?string $dateFrom = null, ?string $dateTo = null): string
+    {
+        $params = ['vendor' => $vendor->id];
+        if (! empty($dateFrom)) {
+            $params['date_from'] = $dateFrom;
+        }
+        if (! empty($dateTo)) {
+            $params['date_to'] = $dateTo;
+        }
+
+        return URL::temporarySignedRoute('vendors.ledger.signed-pdf', now()->addDays(7), $params);
+    }
+
+    public function signedSupplierLedgerPdfUrl(Supplier $supplier): string
+    {
+        return URL::temporarySignedRoute('suppliers.ledger.signed-pdf', now()->addDays(7), [
+            'supplier' => $supplier->id,
         ]);
     }
 
@@ -238,6 +263,98 @@ class WhatsappService
         return implode("\n", $lines);
     }
 
+    public function buildVendorLedgerMessage(Vendor $vendor, float $closingBalance, ?string $pdfUrl = null): string
+    {
+        $vendor->loadMissing('marquee');
+        $marqueeName = $vendor->marquee->name ?? 'Royal Event Marquee';
+        $balLabel = $closingBalance > 0
+            ? 'Payable to You'
+            : ($closingBalance < 0 ? 'Commission Receivable from You' : 'Settled');
+
+        $lines = [
+            "Assalam-o-Alaikum {$vendor->name},",
+            "Here is your Service Provider Financial Ledger Statement from *{$marqueeName}*:",
+            '',
+            "• Provider Code: {$vendor->vendor_code}",
+            '• Closing Balance: *Rs. ' . number_format(abs($closingBalance), 2) . "* ({$balLabel})",
+        ];
+
+        if ($pdfUrl) {
+            $lines[] = '';
+            $lines[] = "Download Ledger PDF: {$pdfUrl}";
+        }
+
+        return implode("\n", $lines);
+    }
+
+    public function buildSupplierLedgerMessage(Supplier $supplier, ?string $pdfUrl = null): string
+    {
+        $supplier->loadMissing('marquee');
+        $marqueeName = $supplier->marquee->name ?? 'Royal Event Marquee';
+
+        $lines = [
+            "Assalam-o-Alaikum {$supplier->name},",
+            "Here is your Supplier Ledger Statement from *{$marqueeName}*:",
+            '',
+            '• Supplier Code: ' . ($supplier->supplier_code ?? '—'),
+            '• Outstanding Balance: *Rs. ' . number_format((float) $supplier->current_balance, 2) . '*',
+        ];
+
+        if ($pdfUrl) {
+            $lines[] = '';
+            $lines[] = "Download Ledger PDF: {$pdfUrl}";
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Build Vendor ledger PDF data & render binary.
+     */
+    public function buildVendorLedgerPdfPayload(Vendor $vendor, ?string $dateFrom = null, ?string $dateTo = null): array
+    {
+        $query = VendorLedger::withoutGlobalScope('tenant')
+            ->where('vendor_id', $vendor->id)
+            ->with(['sale', 'booking.customer']);
+
+        if (! empty($dateFrom)) {
+            $query->whereDate('transaction_date', '>=', $dateFrom);
+        }
+        if (! empty($dateTo)) {
+            $query->whereDate('transaction_date', '<=', $dateTo);
+        }
+
+        $ledgers = $query->orderBy('transaction_date', 'asc')->orderBy('id', 'asc')->get();
+        $marquee = $vendor->marquee ?? Marquee::find($vendor->marquee_id);
+
+        $fromStr = $dateFrom ? \Carbon\Carbon::parse($dateFrom)->format('d-M-Y') : 'Beginning';
+        $toStr = $dateTo ? \Carbon\Carbon::parse($dateTo)->format('d-M-Y') : 'Current';
+        $periodLabel = ($dateFrom || $dateTo) ? "{$fromStr} to {$toStr}" : 'All Records';
+
+        $totalSaleAmount = (float) $ledgers->sum('sale_amount');
+        $totalCommissionAmount = (float) $ledgers->sum('commission_amount');
+        $totalPaymentAmount = (float) $ledgers->sum('payment_amount');
+        $closingBalance = $ledgers->isNotEmpty()
+            ? (float) $ledgers->last()->running_balance
+            : (float) $vendor->current_balance;
+
+        $pdfBinary = Pdf::loadView('vendors.ledger-pdf', compact(
+            'vendor',
+            'ledgers',
+            'marquee',
+            'periodLabel',
+            'totalSaleAmount',
+            'totalCommissionAmount',
+            'totalPaymentAmount',
+            'closingBalance'
+        ))->setPaper('a4', 'portrait')->output();
+
+        return [
+            'binary' => $pdfBinary,
+            'closingBalance' => $closingBalance,
+        ];
+    }
+
     /**
      * High-level dispatch helpers.
      */
@@ -355,6 +472,59 @@ class WhatsappService
             message: $message,
             pdfBinary: null,
             pdfFilename: null,
+            userId: $userId
+        );
+    }
+
+    public function sendVendorLedger(Vendor $vendor, ?string $dateFrom = null, ?string $dateTo = null, ?int $userId = null): array
+    {
+        $pdfData = $this->buildVendorLedgerPdfPayload($vendor, $dateFrom, $dateTo);
+        $pdfUrl = $this->signedVendorLedgerPdfUrl($vendor, $dateFrom, $dateTo);
+        $message = $this->buildVendorLedgerMessage($vendor, $pdfData['closingBalance'], $pdfUrl);
+
+        return $this->dispatch(
+            marqueeId: (int) $vendor->marquee_id,
+            branchId: $vendor->branch_id ? (int) $vendor->branch_id : null,
+            recipientPhone: $vendor->alternate_phone ?: $vendor->phone,
+            recipientName: $vendor->name,
+            documentType: 'vendor_ledger',
+            referenceType: Vendor::class,
+            referenceId: (int) $vendor->id,
+            message: $message,
+            pdfBinary: $pdfData['binary'],
+            pdfFilename: 'Vendor_Ledger_' . ($vendor->vendor_code ?: $vendor->id) . '.pdf',
+            userId: $userId
+        );
+    }
+
+    public function sendSupplierLedger(Supplier $supplier, ?int $userId = null): array
+    {
+        $marquee = $supplier->marquee ?? Marquee::find($supplier->marquee_id);
+        $ledgers = SupplierLedger::where('supplier_id', $supplier->id)
+            ->with('purchaseInvoice')
+            ->orderBy('transaction_date', 'asc')
+            ->orderByRaw("CASE WHEN reference_type = 'OpeningBalance' THEN 0 ELSE 1 END ASC")
+            ->orderBy('id', 'asc')
+            ->get();
+        $isPdf = true;
+        $pdfBinary = Pdf::loadView('inventory.supplier-ledger-pdf', compact('supplier', 'ledgers', 'marquee', 'isPdf'))
+            ->setPaper('a4', 'portrait')
+            ->output();
+
+        $pdfUrl = $this->signedSupplierLedgerPdfUrl($supplier);
+        $message = $this->buildSupplierLedgerMessage($supplier, $pdfUrl);
+
+        return $this->dispatch(
+            marqueeId: (int) $supplier->marquee_id,
+            branchId: null,
+            recipientPhone: $supplier->whatsapp_number ?: $supplier->mobile_number,
+            recipientName: $supplier->name,
+            documentType: 'supplier_ledger',
+            referenceType: Supplier::class,
+            referenceId: (int) $supplier->id,
+            message: $message,
+            pdfBinary: $pdfBinary,
+            pdfFilename: 'Supplier_Ledger_' . ($supplier->supplier_code ?: $supplier->id) . '.pdf',
             userId: $userId
         );
     }

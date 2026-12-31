@@ -1102,14 +1102,25 @@
                                     </td>
 
                                     @if($canViewFinancials)
+                                        @php
+                                            $eventTotal = (float) ($event->effective_invoice_amount ?? $event->grand_total ?? 0);
+                                            $eventPaid = (float) $event->total_paid;
+                                            $eventRemaining = max(0.00, round($eventTotal - $eventPaid, 2));
+                                        @endphp
                                         <td class="py-2 align-middle text-end fw-bold text-900">
-                                            Rs. {{ number_format($event->grand_total) }}
+                                            Rs. {{ number_format($eventTotal) }}
                                         </td>
                                         <td class="py-2 align-middle text-center">
-                                            @if($event->receivable_amount <= 0)
+                                            @if($eventTotal <= 0 && !$event->is_revenue_recognized)
+                                                <span class="badge bg-secondary-subtle text-secondary rounded-pill">No Charge</span>
+                                            @elseif($eventRemaining <= 0.01)
                                                 <span class="badge bg-success-subtle text-success rounded-pill">Fully Paid</span>
+                                            @elseif($eventPaid <= 0)
+                                                <span class="badge bg-danger-subtle text-danger rounded-pill">Unpaid</span>
+                                                <div class="fs-11 text-muted font-monospace mt-1">Due: Rs. {{ number_format($eventRemaining) }}</div>
                                             @else
-                                                <span class="badge bg-warning-subtle text-warning rounded-pill">Due: {{ number_format($event->receivable_amount / 1000, 0) }}k</span>
+                                                <span class="badge bg-warning-subtle text-warning rounded-pill">Partially Paid</span>
+                                                <div class="fs-11 text-muted font-monospace mt-1">Due: Rs. {{ number_format($eventRemaining) }}</div>
                                             @endif
                                         </td>
                                     @else

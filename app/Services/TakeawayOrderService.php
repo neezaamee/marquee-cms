@@ -98,6 +98,34 @@ class TakeawayOrderService
     }
 
     /**
+     * Save an unposted/open takeaway bill (standalone Save — no GL posting or stock deduction yet).
+     */
+    public function saveDraftOrder(array $orderData, array $items, int $userId, ?TakeawayOrder $existingOrder = null): TakeawayOrder
+    {
+        if (empty($items)) {
+            throw new InvalidArgumentException('Please add at least one food item to the takeaway order.');
+        }
+
+        return DB::transaction(function () use ($orderData, $items, $userId, $existingOrder) {
+            $lockedExisting = null;
+            if ($existingOrder) {
+                $lockedExisting = TakeawayOrder::withoutGlobalScopes()
+                    ->where('id', $existingOrder->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if (!$lockedExisting->isEditable()) {
+                    throw new InvalidArgumentException('This bill has already been posted and can no longer be edited.');
+                }
+            }
+
+            $order = $this->persistOrderWithItems($orderData, $items, $userId, $lockedExisting, false);
+
+            return $order->fresh(['items', 'customer', 'branch', 'cashBankAccount.account', 'journalVoucher']);
+        });
+    }
+
+    /**
      * Create a takeaway/counter food sale order, post balanced accounting JV,
      * and optionally deduct kitchen ingredients from department stock.
      */
@@ -108,119 +136,183 @@ class TakeawayOrderService
         }
 
         return DB::transaction(function () use ($orderData, $items, $userId) {
-            $marqueeId = (int) $orderData['marquee_id'];
-            $branchId = (int) $orderData['branch_id'];
-            $orderDate = $orderData['order_date'] ?? date('Y-m-d');
+            $order = $this->persistOrderWithItems($orderData, $items, $userId, null, true);
 
-            $totals = $this->calculateTotals(
-                $items,
-                (float) ($orderData['packaging_charges'] ?? 0),
-                (float) ($orderData['tax_rate'] ?? 0),
-                (float) ($orderData['discount_amount'] ?? 0)
-            );
+            return $this->finalizeOrderPosting($order, $userId);
+        });
+    }
 
-            $grandTotal = $totals['grand_total'];
-            $paymentMethod = $orderData['payment_method'] ?? 'Cash';
-            $isCreditSale = strtolower(trim($paymentMethod)) === 'credit';
+    /**
+     * Update an existing unposted takeaway bill and post its sale & accounting voucher.
+     */
+    public function postExistingOrder(TakeawayOrder $existingOrder, array $orderData, array $items, int $userId): TakeawayOrder
+    {
+        if (empty($items)) {
+            throw new InvalidArgumentException('Please add at least one food item to the takeaway order.');
+        }
 
+        return DB::transaction(function () use ($existingOrder, $orderData, $items, $userId) {
+            $lockedExisting = TakeawayOrder::withoutGlobalScopes()
+                ->where('id', $existingOrder->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (!$lockedExisting->isEditable()) {
+                throw new InvalidArgumentException('This bill has already been posted and can no longer be edited.');
+            }
+
+            $order = $this->persistOrderWithItems($orderData, $items, $userId, $lockedExisting, true);
+
+            return $this->finalizeOrderPosting($order, $userId);
+        });
+    }
+
+    /**
+     * Shared persistence helper for both draft/open bills and posted takeaway sales.
+     */
+    protected function persistOrderWithItems(
+        array $orderData,
+        array $items,
+        int $userId,
+        ?TakeawayOrder $existingOrder,
+        bool $isPosting
+    ): TakeawayOrder {
+        $marqueeId = (int) $orderData['marquee_id'];
+        $branchId = (int) $orderData['branch_id'];
+        $orderDate = $orderData['order_date'] ?? date('Y-m-d');
+
+        $totals = $this->calculateTotals(
+            $items,
+            (float) ($orderData['packaging_charges'] ?? 0),
+            (float) ($orderData['tax_rate'] ?? 0),
+            (float) ($orderData['discount_amount'] ?? 0)
+        );
+
+        $grandTotal = $totals['grand_total'];
+        $paymentMethod = $orderData['payment_method'] ?? 'Cash';
+        $isCreditSale = strtolower(trim($paymentMethod)) === 'credit';
+
+        if ($isPosting) {
             $requestedPaid = $isCreditSale
                 ? 0.00
                 : (isset($orderData['paid_amount']) ? (float) $orderData['paid_amount'] : $grandTotal);
             $paidAmount = round(min(max(0.00, $requestedPaid), $grandTotal), 2);
 
-            if ($grandTotal <= 0) {
-                $paymentStatus = 'Paid';
-            } elseif ($paidAmount >= $grandTotal) {
+            if ($grandTotal <= 0 || $paidAmount >= $grandTotal) {
                 $paymentStatus = 'Paid';
             } elseif ($paidAmount > 0) {
                 $paymentStatus = 'Partial';
             } else {
                 $paymentStatus = 'Unpaid';
             }
+        } else {
+            // Standalone Save keeps the bill unposted with zero posted payment until finalized.
+            $paidAmount = 0.00;
+            $paymentStatus = 'Unpaid';
+        }
 
-            $customerId = !empty($orderData['customer_id']) ? (int) $orderData['customer_id'] : null;
-            $customerName = trim((string) ($orderData['customer_name'] ?? ''));
-            $customerPhone = trim((string) ($orderData['customer_phone'] ?? ''));
+        $customerId = !empty($orderData['customer_id']) ? (int) $orderData['customer_id'] : null;
+        $customerName = trim((string) ($orderData['customer_name'] ?? ''));
+        $customerPhone = trim((string) ($orderData['customer_phone'] ?? ''));
 
-            if ($customerId) {
-                $customer = Customer::where('marquee_id', $marqueeId)->find($customerId);
-                if ($customer) {
-                    if ($customerName === '') {
-                        $customerName = $customer->full_name ?: $customer->name;
-                    }
-                    if ($customerPhone === '') {
-                        $customerPhone = (string) ($customer->phone_number ?? '');
-                    }
+        if ($customerId) {
+            $customer = Customer::where('marquee_id', $marqueeId)->find($customerId);
+            if ($customer) {
+                if ($customerName === '') {
+                    $customerName = $customer->full_name ?: $customer->name;
+                }
+                if ($customerPhone === '') {
+                    $customerPhone = (string) ($customer->phone_number ?? '');
                 }
             }
-            if ($customerName === '') {
-                $customerName = 'Walk-In Customer';
-            }
+        }
+        if ($customerName === '') {
+            $customerName = 'Walk-In Customer';
+        }
 
-            $cashBankAccountId = !empty($orderData['cash_bank_account_id']) ? (int) $orderData['cash_bank_account_id'] : null;
-            if ($paidAmount > 0 && !$cashBankAccountId) {
-                $cashBankAccountId = $this->resolveDefaultCashBankAccountId($marqueeId, $paymentMethod);
-            }
+        $cashBankAccountId = !empty($orderData['cash_bank_account_id']) ? (int) $orderData['cash_bank_account_id'] : null;
+        if ($isPosting && $paidAmount > 0 && !$cashBankAccountId) {
+            $cashBankAccountId = $this->resolveDefaultCashBankAccountId($marqueeId, $paymentMethod);
+        }
 
-            $orderNumber = !empty($orderData['order_number'])
+        $attributes = [
+            'marquee_id' => $marqueeId,
+            'branch_id' => $branchId,
+            'order_date' => $orderDate,
+            'customer_id' => $customerId,
+            'customer_name' => $customerName,
+            'customer_phone' => $customerPhone ?: null,
+            'order_type' => $orderData['order_type'] ?? 'Takeaway',
+            'subtotal' => $totals['subtotal'],
+            'packaging_charges' => $totals['packaging_charges'],
+            'tax_rate' => $totals['tax_rate'],
+            'tax_amount' => $totals['tax_amount'],
+            'discount_amount' => $totals['discount_amount'],
+            'grand_total' => $grandTotal,
+            'paid_amount' => $paidAmount,
+            'payment_method' => $paymentMethod,
+            'cash_bank_account_id' => $cashBankAccountId,
+            'payment_reference' => $orderData['payment_reference'] ?? null,
+            'payment_status' => $paymentStatus,
+            'status' => $isPosting ? ($orderData['status'] ?? 'Completed') : 'Pending',
+            'deduct_kitchen_stock' => (bool) ($orderData['deduct_kitchen_stock'] ?? false),
+            'department_id' => !empty($orderData['department_id']) ? (int) $orderData['department_id'] : null,
+            'notes' => $orderData['notes'] ?? null,
+            'updated_by' => $userId,
+        ];
+
+        if ($existingOrder) {
+            $existingOrder->update($attributes);
+            $existingOrder->items()->delete();
+            $order = $existingOrder;
+        } else {
+            $attributes['order_number'] = !empty($orderData['order_number'])
                 ? $orderData['order_number']
                 : $this->generateOrderNumber($marqueeId, $orderDate);
+            $attributes['kitchen_stock_deducted'] = false;
+            $attributes['created_by'] = $userId;
+            $order = TakeawayOrder::create($attributes);
+        }
 
-            $order = TakeawayOrder::create([
-                'marquee_id' => $marqueeId,
-                'branch_id' => $branchId,
-                'order_number' => $orderNumber,
-                'order_date' => $orderDate,
-                'customer_id' => $customerId,
-                'customer_name' => $customerName,
-                'customer_phone' => $customerPhone ?: null,
-                'order_type' => $orderData['order_type'] ?? 'Takeaway',
-                'subtotal' => $totals['subtotal'],
-                'packaging_charges' => $totals['packaging_charges'],
-                'tax_rate' => $totals['tax_rate'],
-                'tax_amount' => $totals['tax_amount'],
-                'discount_amount' => $totals['discount_amount'],
-                'grand_total' => $grandTotal,
-                'paid_amount' => $paidAmount,
-                'payment_method' => $paymentMethod,
-                'cash_bank_account_id' => $cashBankAccountId,
-                'payment_reference' => $orderData['payment_reference'] ?? null,
-                'payment_status' => $paymentStatus,
-                'status' => $orderData['status'] ?? 'Completed',
-                'deduct_kitchen_stock' => (bool) ($orderData['deduct_kitchen_stock'] ?? false),
-                'department_id' => !empty($orderData['department_id']) ? (int) $orderData['department_id'] : null,
-                'kitchen_stock_deducted' => false,
-                'notes' => $orderData['notes'] ?? null,
-                'created_by' => $userId,
-                'updated_by' => $userId,
+        foreach ($items as $item) {
+            $qty = round(max(0.01, (float) ($item['quantity'] ?? 1)), 2);
+            $price = round(max(0.0, (float) ($item['unit_price'] ?? 0)), 2);
+            TakeawayOrderItem::create([
+                'takeaway_order_id' => $order->id,
+                'menu_item_id' => !empty($item['menu_item_id']) ? (int) $item['menu_item_id'] : null,
+                'item_name' => trim((string) $item['item_name']),
+                'unit' => trim((string) ($item['unit'] ?? 'Kg')) ?: 'Kg',
+                'quantity' => $qty,
+                'unit_price' => $price,
+                'line_total' => round($qty * $price, 2),
+                'notes' => $item['notes'] ?? null,
             ]);
+        }
 
-            foreach ($items as $item) {
-                $qty = round(max(0.01, (float) ($item['quantity'] ?? 1)), 2);
-                $price = round(max(0.0, (float) ($item['unit_price'] ?? 0)), 2);
-                TakeawayOrderItem::create([
-                    'takeaway_order_id' => $order->id,
-                    'menu_item_id' => !empty($item['menu_item_id']) ? (int) $item['menu_item_id'] : null,
-                    'item_name' => trim((string) $item['item_name']),
-                    'unit' => trim((string) ($item['unit'] ?? 'Kg')) ?: 'Kg',
-                    'quantity' => $qty,
-                    'unit_price' => $price,
-                    'line_total' => round($qty * $price, 2),
-                    'notes' => $item['notes'] ?? null,
-                ]);
-            }
+        return $order;
+    }
 
-            if ($grandTotal > 0) {
-                $jv = $this->postOrderJournalVoucher($order, $marqueeId, $branchId, $orderDate, $userId);
-                $order->update(['journal_voucher_id' => $jv->id]);
-            }
+    /**
+     * Post balanced Journal Voucher and optionally deduct kitchen ingredients.
+     */
+    protected function finalizeOrderPosting(TakeawayOrder $order, int $userId): TakeawayOrder
+    {
+        if ((float) $order->grand_total > 0 && !$order->journal_voucher_id) {
+            $jv = $this->postOrderJournalVoucher(
+                $order,
+                (int) $order->marquee_id,
+                (int) $order->branch_id,
+                $order->order_date->format('Y-m-d'),
+                $userId
+            );
+            $order->update(['journal_voucher_id' => $jv->id]);
+        }
 
-            if ($order->deduct_kitchen_stock && $order->department_id) {
-                $this->deductKitchenStock($order->fresh('items.menuItem.recipe.details'), $userId);
-            }
+        if ($order->deduct_kitchen_stock && $order->department_id && !$order->kitchen_stock_deducted) {
+            $this->deductKitchenStock($order->fresh('items.menuItem.recipe.details'), $userId);
+        }
 
-            return $order->fresh(['items', 'customer', 'branch', 'cashBankAccount.account', 'journalVoucher']);
-        });
+        return $order->fresh(['items', 'customer', 'branch', 'cashBankAccount.account', 'journalVoucher']);
     }
 
     /**
@@ -233,6 +325,9 @@ class TakeawayOrderService
 
             if ($order->status === 'Cancelled') {
                 throw new InvalidArgumentException('Cannot collect payment for a cancelled order.');
+            }
+            if ($order->status === 'Pending' && !$order->journal_voucher_id) {
+                throw new InvalidArgumentException('Please open Edit/Tap Bill and post this saved bill before collecting payment.');
             }
 
             $balanceDue = $order->balance_due;

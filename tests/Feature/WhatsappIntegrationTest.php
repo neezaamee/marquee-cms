@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Livewire\BookingView;
+use App\Livewire\FinalBillInvoiceV2;
+use App\Livewire\Inventory\SupplierLedgerView;
 use App\Livewire\QuotationDetail;
 use App\Livewire\Settings\WhatsappSettings;
+use App\Livewire\VendorLedgerView;
 use App\Models\Booking;
 use App\Models\BookingPayment;
 use App\Models\Branch;
@@ -19,7 +22,11 @@ use App\Models\QuotationMenuItem;
 use App\Models\Role;
 use App\Models\Slot;
 use App\Models\SubscriptionPlan;
+use App\Models\Supplier;
+use App\Models\SupplierLedger;
 use App\Models\User;
+use App\Models\Vendor;
+use App\Models\VendorLedger;
 use App\Models\WhatsappLog;
 use App\Models\WhatsappSetting;
 use App\Services\WhatsappService;
@@ -329,5 +336,206 @@ class WhatsappIntegrationTest extends TestCase
         $pRes = $this->get($service->signedPaymentReceiptPdfUrl($this->payment));
         $pRes->assertStatus(200);
         $this->assertStringContainsString('application/pdf', $pRes->headers->get('Content-Type'));
+    }
+
+    public function test_vendor_ledger_pdf_and_whatsapp_sharing_work_in_both_modes()
+    {
+        $vendor = Vendor::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'vendor_code' => 'VND-WA-01',
+            'name' => 'Royal Florists',
+            'vendor_type' => 'Florist',
+            'phone' => '03007778899',
+            'status' => 'active',
+            'opening_balance' => 0,
+        ]);
+
+        VendorLedger::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'vendor_id' => $vendor->id,
+            'booking_id' => $this->booking->id,
+            'transaction_date' => now()->toDateString(),
+            'reference_number' => 'VS-WA-01',
+            'transaction_type' => 'sale_credit',
+            'description' => 'Stage floral decor',
+            'sale_amount' => 50000,
+            'commission_amount' => 5000,
+            'payment_amount' => 0,
+            'running_balance' => 45000,
+            'created_by' => $this->owner->id,
+        ]);
+
+        // Unsigned route rejected, signed & authenticated routes stream PDF
+        $this->get(route('vendors.ledger.signed-pdf', ['vendor' => $vendor->id]))
+            ->assertStatus(403);
+
+        /** @var WhatsappService $service */
+        $service = app(WhatsappService::class);
+        $signedRes = $this->get($service->signedVendorLedgerPdfUrl($vendor));
+        $signedRes->assertStatus(200);
+        $this->assertStringContainsString('application/pdf', $signedRes->headers->get('Content-Type'));
+
+        $authPdfRes = $this->actingAs($this->owner)->get(route('vendors.ledger.pdf', ['vendor' => $vendor->id]));
+        $authPdfRes->assertStatus(200);
+        $this->assertStringContainsString('application/pdf', $authPdfRes->headers->get('Content-Type'));
+
+        // Livewire wa_link fallback
+        Livewire::actingAs($this->owner)
+            ->test(VendorLedgerView::class, ['vendor' => $vendor])
+            ->assertSee('Send WhatsApp')
+            ->assertSee('Download PDF')
+            ->call('sendWhatsapp')
+            ->assertDispatched('open-whatsapp-window', function ($event, $params) {
+                return str_contains($params['url'], 'https://wa.me/923007778899')
+                    && str_contains(urldecode($params['url']), 'VND-WA-01')
+                    && str_contains(urldecode($params['url']), 'signature=');
+            });
+
+        // Livewire Cloud API PDF upload
+        WhatsappSetting::create([
+            'marquee_id' => $this->marquee->id,
+            'is_enabled' => true,
+            'provider' => 'cloud_api',
+            'phone_number_id' => '9988776655',
+            'access_token' => 'EAAG-VALID-TOKEN-999',
+            'api_version' => 'v21.0',
+            'default_country_code' => '92',
+        ]);
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/9988776655/media' => Http::response(['id' => 'media-vendor-1'], 200),
+            'https://graph.facebook.com/v21.0/9988776655/messages' => Http::response([
+                'messaging_product' => 'whatsapp',
+                'messages' => [['id' => 'wamid.vendor.1']],
+            ], 200),
+        ]);
+
+        Livewire::actingAs($this->owner)
+            ->test(VendorLedgerView::class, ['vendor' => $vendor])
+            ->call('sendWhatsapp')
+            ->assertHasNoErrors();
+
+        $log = WhatsappLog::withoutGlobalScope('tenant')->latest('id')->firstOrFail();
+        $this->assertEquals('vendor_ledger', $log->document_type);
+        $this->assertEquals('cloud_api', $log->delivery_mode);
+        $this->assertEquals('sent', $log->status);
+        $this->assertEquals('Vendor_Ledger_VND-WA-01.pdf', $log->attachment_name);
+    }
+
+    public function test_supplier_ledger_pdf_and_whatsapp_sharing_work_in_both_modes()
+    {
+        $supplier = Supplier::create([
+            'marquee_id' => $this->marquee->id,
+            'supplier_code' => 'SUP-WA-01',
+            'name' => 'Al-Madina Meat Traders',
+            'mobile_number' => '03001112233',
+            'whatsapp_number' => '03006665544',
+            'opening_balance' => 15000,
+            'status' => 'active',
+        ]);
+
+        SupplierLedger::create([
+            'marquee_id' => $this->marquee->id,
+            'supplier_id' => $supplier->id,
+            'transaction_date' => now()->toDateString(),
+            'reference_type' => 'PurchaseInvoice',
+            'voucher_no' => 'PI-001',
+            'debit' => 0,
+            'credit' => 25000,
+            'running_balance' => 40000,
+            'description' => 'Fresh Mutton Supply',
+            'created_by' => $this->owner->id,
+        ]);
+
+        $this->get(route('suppliers.ledger.signed-pdf', ['supplier' => $supplier->id]))
+            ->assertStatus(403);
+
+        /** @var WhatsappService $service */
+        $service = app(WhatsappService::class);
+        $signedRes = $this->get($service->signedSupplierLedgerPdfUrl($supplier));
+        $signedRes->assertStatus(200);
+        $this->assertStringContainsString('application/pdf', $signedRes->headers->get('Content-Type'));
+
+        Livewire::actingAs($this->owner)
+            ->test(SupplierLedgerView::class, ['supplier' => $supplier])
+            ->assertSee('Send PDF via WhatsApp')
+            ->call('sendWhatsapp')
+            ->assertDispatched('open-whatsapp-window', function ($event, $params) {
+                return str_contains($params['url'], 'https://wa.me/923006665544')
+                    && str_contains(urldecode($params['url']), 'SUP-WA-01')
+                    && str_contains(urldecode($params['url']), 'signature=');
+            });
+
+        WhatsappSetting::create([
+            'marquee_id' => $this->marquee->id,
+            'is_enabled' => true,
+            'provider' => 'cloud_api',
+            'phone_number_id' => '9988776655',
+            'access_token' => 'EAAG-VALID-TOKEN-999',
+            'api_version' => 'v21.0',
+            'default_country_code' => '92',
+        ]);
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/9988776655/media' => Http::response(['id' => 'media-sup-1'], 200),
+            'https://graph.facebook.com/v21.0/9988776655/messages' => Http::response([
+                'messaging_product' => 'whatsapp',
+                'messages' => [['id' => 'wamid.supplier.1']],
+            ], 200),
+        ]);
+
+        Livewire::actingAs($this->owner)
+            ->test(SupplierLedgerView::class, ['supplier' => $supplier])
+            ->call('sendWhatsapp')
+            ->assertHasNoErrors();
+
+        $log = WhatsappLog::withoutGlobalScope('tenant')->latest('id')->firstOrFail();
+        $this->assertEquals('supplier_ledger', $log->document_type);
+        $this->assertEquals('cloud_api', $log->delivery_mode);
+        $this->assertEquals('sent', $log->status);
+        $this->assertEquals('Supplier_Ledger_SUP-WA-01.pdf', $log->attachment_name);
+    }
+
+    public function test_final_bill_invoice_v2_can_send_pdf_on_whatsapp()
+    {
+        Livewire::actingAs($this->owner)
+            ->test(FinalBillInvoiceV2::class, ['booking' => $this->booking])
+            ->assertSee('Send WhatsApp')
+            ->call('sendWhatsapp')
+            ->assertDispatched('open-whatsapp-window', function ($event, $params) {
+                return str_contains($params['url'], 'https://wa.me/923005551234')
+                    && str_contains(urldecode($params['url']), 'BK-WA-001')
+                    && str_contains(urldecode($params['url']), 'signature=');
+            });
+
+        WhatsappSetting::create([
+            'marquee_id' => $this->marquee->id,
+            'is_enabled' => true,
+            'provider' => 'cloud_api',
+            'phone_number_id' => '9988776655',
+            'access_token' => 'EAAG-VALID-TOKEN-999',
+            'api_version' => 'v21.0',
+            'default_country_code' => '92',
+        ]);
+
+        Http::fake([
+            'https://graph.facebook.com/v21.0/9988776655/media' => Http::response(['id' => 'media-inv-v2'], 200),
+            'https://graph.facebook.com/v21.0/9988776655/messages' => Http::response([
+                'messaging_product' => 'whatsapp',
+                'messages' => [['id' => 'wamid.invv2.1']],
+            ], 200),
+        ]);
+
+        Livewire::actingAs($this->owner)
+            ->test(FinalBillInvoiceV2::class, ['booking' => $this->booking])
+            ->call('sendWhatsapp')
+            ->assertHasNoErrors();
+
+        $log = WhatsappLog::withoutGlobalScope('tenant')->latest('id')->firstOrFail();
+        $this->assertEquals('booking_invoice', $log->document_type);
+        $this->assertEquals('cloud_api', $log->delivery_mode);
+        $this->assertEquals('sent', $log->status);
     }
 }

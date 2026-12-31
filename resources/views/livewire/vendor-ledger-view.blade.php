@@ -120,13 +120,35 @@
         </div>
     </div>
 
+    @if (session()->has('success'))
+        <div class="alert alert-success alert-dismissible fade show py-2 px-3 fs-12 mb-3 no-print" role="alert">
+            <span class="fas fa-check-circle me-1"></span> {{ session('success') }}
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+    @if (session()->has('error'))
+        <div class="alert alert-danger alert-dismissible fade show py-2 px-3 fs-12 mb-3 no-print" role="alert">
+            <span class="fas fa-exclamation-triangle me-1"></span> {{ session('error') }}
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+
     <!-- Header Toolbar -->
     <div class="d-flex justify-content-between align-items-center mb-3 no-print flex-wrap gap-2">
         <div>
             <h6 class="fw-bold mb-0"><i class="fas fa-book text-primary me-2"></i>Service Provider Financial Ledger</h6>
             <div class="text-secondary fs-11">Running financial transaction history, credits, commission debits, and payouts.</div>
         </div>
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            @if($selectedVendor)
+                <a href="{{ route('vendors.ledger.pdf', array_filter(['vendor' => $selectedVendor->id, 'date_from' => $dateFrom ?: null, 'date_to' => $dateTo ?: null])) }}" target="_blank" class="btn btn-falcon-default btn-sm">
+                    <i class="fas fa-file-pdf text-danger me-1"></i>Download PDF
+                </a>
+                <button type="button" wire:click="sendWhatsapp" wire:loading.attr="disabled" wire:target="sendWhatsapp" class="btn btn-success btn-sm text-white">
+                    <span wire:loading.remove wire:target="sendWhatsapp"><i class="fab fa-whatsapp me-1"></i>Send WhatsApp</span>
+                    <span wire:loading wire:target="sendWhatsapp"><span class="spinner-border spinner-border-sm me-1"></span>Sending...</span>
+                </button>
+            @endif
             <button wire:click="exportCsv" wire:loading.attr="disabled" class="btn btn-falcon-default btn-sm">
                 <span wire:loading.remove wire:target="exportCsv"><i class="fas fa-file-csv text-success me-1"></i>Export CSV</span>
                 <span wire:loading wire:target="exportCsv"><span class="spinner-border spinner-border-sm me-1"></span>Exporting...</span>

@@ -29,6 +29,8 @@ class TakeawayOrderManager extends Component
 
     // Form / POS State
     public $isFormOpen = false;
+    public ?int $editingOrderId = null;
+    public ?string $editingOrderNumber = null;
     public $menuSearch = '';
     public $menuCategoryFilter = '';
     public $branch_id = '';
@@ -152,6 +154,70 @@ class TakeawayOrderManager extends Component
         $this->isFormOpen = true;
     }
 
+    public function openEditForm(int $id): void
+    {
+        $this->authorizeAccess();
+
+        $marqueeId = $this->getMarqueeId();
+        $user = auth()->user();
+        $order = TakeawayOrder::where('marquee_id', $marqueeId)
+            ->with('items')
+            ->findOrFail($id);
+
+        if (!$user->hasAccessToBranch((int) $order->branch_id, $marqueeId)) {
+            abort(403, 'You do not have access to this branch order.');
+        }
+
+        if (!$order->isEditable()) {
+            session()->flash('error', "Takeaway Order #{$order->order_number} has already been posted/cancelled and can no longer be edited.");
+            return;
+        }
+
+        $this->resetOrderForm();
+
+        $this->editingOrderId = $order->id;
+        $this->editingOrderNumber = $order->order_number;
+        $this->branch_id = (string) $order->branch_id;
+        $this->order_date = $order->order_date->format('Y-m-d');
+        $this->order_type = $order->order_type ?: 'Takeaway';
+        $this->customer_id = $order->customer_id ? (string) $order->customer_id : '';
+        $this->customer_name = $order->customer_name ?: 'Walk-In Customer';
+        $this->customer_phone = (string) ($order->customer_phone ?? '');
+        $this->packaging_charges = (float) $order->packaging_charges;
+        $this->tax_rate = (float) $order->tax_rate;
+        $this->discount_amount = (float) $order->discount_amount;
+        $this->payment_method = $order->payment_method ?: 'Cash';
+        $this->payment_reference = (string) ($order->payment_reference ?? '');
+        $this->deduct_kitchen_stock = (bool) $order->deduct_kitchen_stock;
+        $this->department_id = $order->department_id ? (string) $order->department_id : '';
+        $this->notes = (string) ($order->notes ?? '');
+
+        if ($order->cash_bank_account_id) {
+            $this->cash_bank_account_id = (string) $order->cash_bank_account_id;
+        } elseif (strtolower(trim((string) $this->payment_method)) !== 'credit') {
+            $this->syncDefaultCashBankAccount();
+        } else {
+            $this->cash_bank_account_id = '';
+        }
+
+        $this->autoFullPayment = strtolower(trim((string) $this->payment_method)) !== 'credit';
+
+        $this->formItems = $order->items->map(function ($item) {
+            return [
+                'menu_item_id' => $item->menu_item_id,
+                'item_name' => $item->item_name,
+                'unit' => $item->unit ?: 'Kg',
+                'quantity' => (float) $item->quantity,
+                'unit_price' => (float) $item->unit_price,
+                'notes' => (string) ($item->notes ?? ''),
+            ];
+        })->values()->toArray();
+
+        $this->recalculateTotals();
+        $this->resetErrorBag();
+        $this->isFormOpen = true;
+    }
+
     public function closeCreateForm(): void
     {
         $this->isFormOpen = false;
@@ -160,6 +226,8 @@ class TakeawayOrderManager extends Component
 
     protected function resetOrderForm(): void
     {
+        $this->editingOrderId = null;
+        $this->editingOrderNumber = null;
         $this->order_date = date('Y-m-d');
         $this->order_type = 'Takeaway';
         $this->customer_id = '';
@@ -367,7 +435,7 @@ class TakeawayOrderManager extends Component
         }
     }
 
-    public function saveOrder(): void
+    protected function validateAndBuildOrderPayload(): ?array
     {
         $this->authorizeAccess();
 
@@ -405,12 +473,24 @@ class TakeawayOrderManager extends Component
 
         if (!$user->hasAccessToBranch((int) $this->branch_id, $marqueeId)) {
             $this->addError('branch_id', 'You do not have access to the selected branch.');
-            return;
+            return null;
         }
 
-        try {
-            $service = app(TakeawayOrderService::class);
-            $order = $service->createAndPostOrder([
+        $existing = null;
+        if ($this->editingOrderId) {
+            $existing = TakeawayOrder::where('marquee_id', $marqueeId)->findOrFail($this->editingOrderId);
+            if (!$existing->isEditable()) {
+                session()->flash('error', "Takeaway Order #{$existing->order_number} has already been posted and can no longer be edited.");
+                $this->isFormOpen = false;
+                $this->resetOrderForm();
+                return null;
+            }
+        }
+
+        return [
+            'user' => $user,
+            'existing' => $existing,
+            'payload' => [
                 'marquee_id' => $marqueeId,
                 'branch_id' => (int) $this->branch_id,
                 'order_date' => $this->order_date,
@@ -429,7 +509,63 @@ class TakeawayOrderManager extends Component
                 'department_id' => $this->department_id ?: null,
                 'notes' => $this->notes,
                 'status' => 'Completed',
-            ], $this->formItems, $user->id);
+            ],
+        ];
+    }
+
+    /**
+     * Standalone Save: stores an editable Pending/unposted takeaway bill without posting GL payment.
+     */
+    public function saveDraftOrder(): void
+    {
+        $prepared = $this->validateAndBuildOrderPayload();
+        if (!$prepared) {
+            return;
+        }
+
+        try {
+            $service = app(TakeawayOrderService::class);
+            $order = $service->saveDraftOrder(
+                $prepared['payload'],
+                $this->formItems,
+                $prepared['user']->id,
+                $prepared['existing']
+            );
+
+            $this->lastCreatedOrderId = $order->id;
+            $this->lastCreatedOrderNo = $order->order_number;
+
+            session()->flash('success', "Takeaway Order #{$order->order_number} saved (open bill). Use Edit/Tap Bill to update or post it.");
+            $this->isFormOpen = false;
+            $this->resetOrderForm();
+        } catch (\Throwable $e) {
+            session()->flash('error', 'Error saving takeaway bill: ' . $e->getMessage());
+        }
+    }
+
+    public function saveOrder(): void
+    {
+        $prepared = $this->validateAndBuildOrderPayload();
+        if (!$prepared) {
+            return;
+        }
+
+        try {
+            $service = app(TakeawayOrderService::class);
+            if ($prepared['existing']) {
+                $order = $service->postExistingOrder(
+                    $prepared['existing'],
+                    $prepared['payload'],
+                    $this->formItems,
+                    $prepared['user']->id
+                );
+            } else {
+                $order = $service->createAndPostOrder(
+                    $prepared['payload'],
+                    $this->formItems,
+                    $prepared['user']->id
+                );
+            }
 
             $this->lastCreatedOrderId = $order->id;
             $this->lastCreatedOrderNo = $order->order_number;
@@ -455,6 +591,10 @@ class TakeawayOrderManager extends Component
     {
         $marqueeId = $this->getMarqueeId();
         $order = TakeawayOrder::where('marquee_id', $marqueeId)->findOrFail($id);
+        if ($order->status === 'Pending' && !$order->journal_voucher_id) {
+            session()->flash('error', 'Please use Edit/Tap Bill to post this saved bill before collecting balance payment.');
+            return;
+        }
         if ($order->status === 'Cancelled' || $order->balance_due <= 0) {
             session()->flash('error', 'This order has no pending balance.');
             return;

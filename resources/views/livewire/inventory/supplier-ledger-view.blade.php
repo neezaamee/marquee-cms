@@ -1,4 +1,17 @@
 <div>
+    @if (session()->has('success'))
+        <div class="alert alert-success alert-dismissible fade show py-2 px-3 fs-12 mb-3 no-print" role="alert">
+            <span class="fas fa-check-circle me-1"></span> {{ session('success') }}
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+    @if (session()->has('error'))
+        <div class="alert alert-danger alert-dismissible fade show py-2 px-3 fs-12 mb-3 no-print" role="alert">
+            <span class="fas fa-exclamation-triangle me-1"></span> {{ session('error') }}
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+
     <!-- Supplier Ledger Details Header -->
     <div class="card mb-3 border border-200 shadow-sm">
         <div class="card-body py-3 px-4 bg-light d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -60,14 +73,11 @@
                         <span class="fas fa-share-alt me-1 text-info"></span>Share
                     </button>
                     <div class="dropdown-menu dropdown-menu-end py-2" aria-labelledby="shareLedgerDropdown" style="min-width: 220px;">
-                        @php
-                            $shareText = urlencode("Supplier Ledger Statement: {$supplier->name} (" . ($supplier->supplier_code ?? '') . ")\nOutstanding Balance: Rs. " . number_format($supplier->current_balance, 2) . "\nView Ledger: " . route('suppliers.ledger', $supplier->id));
-                            $cleanPhone = preg_replace('/[^0-9]/', '', $supplier->mobile_number);
-                            $whatsappUrl = $cleanPhone ? "https://wa.me/{$cleanPhone}?text={$shareText}" : "https://api.whatsapp.com/send?text={$shareText}";
-                        @endphp
-                        <a class="dropdown-item d-flex align-items-center" href="{{ $whatsappUrl }}" target="_blank">
-                            <span class="fab fa-whatsapp me-2 text-success fs-9"></span>Share via WhatsApp
-                        </a>
+                        <button class="dropdown-item d-flex align-items-center" type="button" wire:click="sendWhatsapp" wire:loading.attr="disabled" wire:target="sendWhatsapp">
+                            <span class="fab fa-whatsapp me-2 text-success fs-9"></span>
+                            <span wire:loading.remove wire:target="sendWhatsapp">Send PDF via WhatsApp</span>
+                            <span wire:loading wire:target="sendWhatsapp">Preparing WhatsApp...</span>
+                        </button>
                         <button class="dropdown-item d-flex align-items-center" type="button" onclick="navigator.clipboard.writeText('{{ route('suppliers.ledger', $supplier->id) }}'); alert('Ledger link copied to clipboard!');">
                             <span class="fas fa-link me-2 text-primary fs-10"></span>Copy Ledger Link
                         </button>

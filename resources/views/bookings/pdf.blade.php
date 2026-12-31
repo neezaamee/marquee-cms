@@ -6,8 +6,8 @@
     <style>
         body {
             font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-            font-size: 11px;
-            line-height: 1.4;
+            font-size: 12.5px;
+            line-height: 1.45;
             color: #333;
             margin: 0;
             padding: 0;
@@ -71,7 +71,7 @@
         }
         .meta-table td {
             padding: 3px 0;
-            font-size: 10px;
+            font-size: 11.5px;
         }
         .meta-label {
             color: #666;
@@ -93,13 +93,13 @@
             padding: 6px;
             font-weight: bold;
             text-align: left;
-            font-size: 10px;
+            font-size: 11.5px;
             color: #495057;
         }
         .item-table td {
             border: 1px solid #dee2e6;
             padding: 6px;
-            font-size: 10px;
+            font-size: 11.5px;
         }
         .text-right {
             text-align: right;
@@ -151,7 +151,7 @@
         }
         .summary-table td {
             padding: 4px 8px;
-            font-size: 10px;
+            font-size: 11.5px;
         }
         .summary-label {
             text-align: right;
@@ -165,7 +165,7 @@
         .total-row td {
             border-top: 1px solid #333;
             border-bottom: 2px double #333;
-            font-size: 12px;
+            font-size: 13.5px;
             font-weight: bold;
             color: #0056b3;
         }
@@ -494,12 +494,6 @@
                             <tr>
                                 <td class="summary-label">Applicable Tax ({{ $taxRate }}%):</td>
                                 <td class="summary-value">Rs. {{ number_format($billing->tax_amount, 2) }}</td>
-                            </tr>
-                        @endif
-                        @if($invoicedVendorTotal > 0)
-                            <tr>
-                                <td class="summary-label">Service Providers (Facilitated):</td>
-                                <td class="summary-value">Rs. {{ number_format($invoicedVendorTotal, 2) }}</td>
                             </tr>
                         @endif
                         @if($booking->security_deposit > 0)

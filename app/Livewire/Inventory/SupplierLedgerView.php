@@ -6,6 +6,7 @@ use App\Models\CashBankAccount;
 use App\Models\Supplier;
 use App\Models\SupplierLedger;
 use App\Services\InventoryService;
+use App\Services\WhatsappService;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -211,6 +212,22 @@ class SupplierLedgerView extends Component
 
             fclose($handle);
         }, 200, $headers);
+    }
+
+    public function sendWhatsapp()
+    {
+        try {
+            $result = app(WhatsappService::class)->sendSupplierLedger($this->supplier, auth()->id());
+
+            if ($result['mode'] === 'cloud_api') {
+                session()->flash('success', "Supplier ledger PDF sent to {$this->supplier->name} via WhatsApp Cloud API.");
+            } else {
+                $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+                session()->flash('success', 'WhatsApp share link generated with secure ledger PDF.');
+            }
+        } catch (\Throwable $e) {
+            session()->flash('error', 'WhatsApp Error: ' . $e->getMessage());
+        }
     }
 
     public function render()

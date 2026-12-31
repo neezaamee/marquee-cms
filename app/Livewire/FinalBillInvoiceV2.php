@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\Booking;
 use App\Models\CashBankAccount;
+use App\Services\WhatsappService;
 use Livewire\Component;
 
 class FinalBillInvoiceV2 extends Component
@@ -31,6 +32,22 @@ class FinalBillInvoiceV2 extends Component
             'vendorSales.service',
             'vendorSales.vendor',
         ]);
+    }
+
+    public function sendWhatsapp()
+    {
+        try {
+            $result = app(WhatsappService::class)->sendBookingInvoice($this->booking, auth()->id());
+
+            if ($result['mode'] === 'cloud_api') {
+                session()->flash('whatsapp_success', 'Invoice PDF sent to customer on WhatsApp.');
+            } else {
+                $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+                session()->flash('whatsapp_success', 'WhatsApp invoice share link opened.');
+            }
+        } catch (\Throwable $e) {
+            session()->flash('whatsapp_error', 'WhatsApp Error: ' . $e->getMessage());
+        }
     }
 
     public function render()

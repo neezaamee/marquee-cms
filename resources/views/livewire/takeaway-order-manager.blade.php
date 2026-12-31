@@ -32,14 +32,25 @@
                     </button>
                     <div>
                         <h4 class="mb-0 text-secondary">
-                            <span class="fas fa-shopping-bag text-primary me-1"></span>New Takeaway / Counter Sale
+                            <span class="fas fa-shopping-bag text-primary me-1"></span>
+                            {{ $editingOrderId ? 'Edit / Tap Bill — ' . $editingOrderNumber : 'New Takeaway / Counter Sale' }}
                         </h4>
-                        <div class="text-muted fs-11">Sell cooked dishes (Qorma, Biryani, Naan/Roti, etc.) without a hall booking</div>
+                        <div class="text-muted fs-11">
+                            {{ $editingOrderId ? 'Tap to add or update items on this open bill, save changes, or post the final sale' : 'Sell cooked dishes (Qorma, Biryani, Naan/Roti, etc.) without a hall booking' }}
+                        </div>
                     </div>
                 </div>
-                <div class="d-flex gap-2">
+                <div class="d-flex gap-2 flex-wrap">
                     <button type="button" wire:click="closeCreateForm" class="btn btn-outline-secondary btn-sm">Cancel</button>
-                    <button type="button" wire:click="saveOrder" wire:loading.attr="disabled" class="btn btn-primary btn-sm px-3">
+                    <button type="button" wire:click="saveDraftOrder" wire:loading.attr="disabled" wire:target="saveDraftOrder,saveOrder" class="btn btn-outline-primary btn-sm px-3">
+                        <span wire:loading.remove wire:target="saveDraftOrder">
+                            <i class="fas fa-save me-1"></i>Save
+                        </span>
+                        <span wire:loading wire:target="saveDraftOrder">
+                            <i class="fas fa-spinner fa-spin me-1"></i>Saving...
+                        </span>
+                    </button>
+                    <button type="button" wire:click="saveOrder" wire:loading.attr="disabled" wire:target="saveDraftOrder,saveOrder" class="btn btn-primary btn-sm px-3">
                         <span wire:loading.remove wire:target="saveOrder">
                             <i class="fas fa-check-circle me-1"></i>Save & Post Sale
                         </span>
@@ -355,10 +366,23 @@
                             <input type="text" wire:model="notes" class="form-control form-control-sm" placeholder="Order remarks / delivery or packing notes...">
                         </div>
 
-                        <div class="d-flex justify-content-end gap-2">
+                        <div class="d-flex justify-content-end gap-2 flex-wrap">
                             <button type="button" wire:click="closeCreateForm" class="btn btn-secondary btn-sm">Cancel</button>
-                            <button type="button" wire:click="saveOrder" wire:loading.attr="disabled" class="btn btn-primary btn-sm px-4">
-                                <i class="fas fa-save me-1"></i>Complete & Post Sale
+                            <button type="button" wire:click="saveDraftOrder" wire:loading.attr="disabled" wire:target="saveDraftOrder,saveOrder" class="btn btn-outline-primary btn-sm px-3">
+                                <span wire:loading.remove wire:target="saveDraftOrder">
+                                    <i class="fas fa-save me-1"></i>Save
+                                </span>
+                                <span wire:loading wire:target="saveDraftOrder">
+                                    <i class="fas fa-spinner fa-spin me-1"></i>Saving...
+                                </span>
+                            </button>
+                            <button type="button" wire:click="saveOrder" wire:loading.attr="disabled" wire:target="saveDraftOrder,saveOrder" class="btn btn-primary btn-sm px-4">
+                                <span wire:loading.remove wire:target="saveOrder">
+                                    <i class="fas fa-check-circle me-1"></i>Complete & Post Sale
+                                </span>
+                                <span wire:loading wire:target="saveOrder">
+                                    <i class="fas fa-spinner fa-spin me-1"></i>Posting...
+                                </span>
                             </button>
                         </div>
                     </div>
@@ -432,6 +456,12 @@
                             @endforeach
                         </select>
                     @endif
+                    <select wire:model.live="filterStatus" class="form-select form-select-sm" style="max-width: 135px;">
+                        <option value="">All Status</option>
+                        <option value="Pending">Pending / Open</option>
+                        <option value="Completed">Completed</option>
+                        <option value="Cancelled">Cancelled</option>
+                    </select>
                     <select wire:model.live="filterPaymentStatus" class="form-select form-select-sm" style="max-width: 130px;">
                         <option value="">All Payments</option>
                         <option value="Paid">Paid</option>
@@ -503,7 +533,16 @@
                                         <a href="{{ route('takeaway.receipt', $order->id) }}" target="_blank" class="btn btn-outline-secondary btn-xs me-1" title="Print Receipt">
                                             <i class="fas fa-print"></i>
                                         </a>
-                                        @if($order->status !== 'Cancelled' && $order->balance_due > 0)
+                                        @if($order->isEditable())
+                                            <button wire:click="openEditForm({{ $order->id }})" class="btn btn-outline-primary btn-xs me-1" title="Edit / Tap Bill">
+                                                <i class="fas fa-edit me-1"></i>Edit/Tap Bill
+                                            </button>
+                                        @elseif($order->status !== 'Cancelled')
+                                            <span class="badge bg-light text-secondary border me-1" title="Payment/Sale posted — locked">
+                                                <i class="fas fa-lock"></i>
+                                            </span>
+                                        @endif
+                                        @if(!$order->isEditable() && $order->status !== 'Cancelled' && $order->balance_due > 0)
                                             <button wire:click="openPaymentModal({{ $order->id }})" class="btn btn-outline-success btn-xs me-1" title="Collect Balance">
                                                 <i class="fas fa-hand-holding-usd"></i>
                                             </button>

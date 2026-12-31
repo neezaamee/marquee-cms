@@ -319,4 +319,128 @@ class TakeawayOrderTest extends TestCase
         $remaining = app(\App\Services\DepartmentStockService::class)->getDepartmentStockBalance($kitchen->id, $chicken->id);
         $this->assertEquals(15.00, $remaining);
     }
+
+    public function test_standalone_save_creates_editable_unposted_bill_with_edit_tap_bill_and_final_posting_locks_editing()
+    {
+        $this->actingAs($this->user);
+
+        // 1. Standalone Save creates unposted Pending bill without JV
+        Livewire::test(TakeawayOrderManager::class)
+            ->call('openCreateForm')
+            ->assertSee('Save & Post Sale', false)
+            ->assertSee('Complete & Post Sale', false)
+            ->assertSee('Save')
+            ->call('addMenuItem', $this->qorma->id)
+            ->call('saveDraftOrder')
+            ->assertHasNoErrors()
+            ->assertSet('isFormOpen', false)
+            ->assertSee('Edit/Tap Bill');
+
+        $order = TakeawayOrder::with('items')->firstOrFail();
+        $this->assertEquals('Pending', $order->status);
+        $this->assertEquals('Unpaid', $order->payment_status);
+        $this->assertEquals(0.00, $order->paid_amount);
+        $this->assertEquals(2200.00, $order->grand_total);
+        $this->assertNull($order->journal_voucher_id);
+        $this->assertTrue($order->isEditable());
+        $this->assertCount(1, $order->items);
+
+        // 2. Edit/Tap Bill to add Biryani and Save again (still unposted & editable)
+        Livewire::test(TakeawayOrderManager::class)
+            ->call('openEditForm', $order->id)
+            ->assertSet('isFormOpen', true)
+            ->assertSet('editingOrderId', $order->id)
+            ->assertSee('Edit / Tap Bill')
+            ->call('addMenuItem', $this->biryani->id)
+            ->call('saveDraftOrder')
+            ->assertHasNoErrors()
+            ->assertSet('isFormOpen', false);
+
+        $order->refresh();
+        $order->load('items');
+        $this->assertEquals(1, TakeawayOrder::count());
+        $this->assertEquals('Pending', $order->status);
+        $this->assertEquals(0.00, $order->paid_amount);
+        $this->assertEquals(3800.00, $order->grand_total);
+        $this->assertNull($order->journal_voucher_id);
+        $this->assertTrue($order->isEditable());
+        $this->assertCount(2, $order->items);
+
+        // 3. Edit/Tap Bill again, add Naan, and Complete/Post Sale -> posts JV & locks editing
+        Livewire::test(TakeawayOrderManager::class)
+            ->call('openEditForm', $order->id)
+            ->set('custom_item_name', 'Roghan Naan')
+            ->set('custom_unit', 'Pcs')
+            ->set('custom_qty', 5)
+            ->set('custom_price', 60)
+            ->call('addCustomItem')
+            ->call('saveOrder')
+            ->assertHasNoErrors()
+            ->assertSet('isFormOpen', false)
+            ->assertDontSee('Edit/Tap Bill');
+
+        $order->refresh();
+        $order->load(['items', 'journalVoucher.items']);
+        $this->assertEquals(1, TakeawayOrder::count());
+        $this->assertEquals('Completed', $order->status);
+        $this->assertEquals('Paid', $order->payment_status);
+        $this->assertEquals(4100.00, $order->grand_total);
+        $this->assertEquals(4100.00, $order->paid_amount);
+        $this->assertNotNull($order->journal_voucher_id);
+        $this->assertFalse($order->isEditable());
+        $this->assertCount(3, $order->items);
+        $this->assertEquals(4100.00, round((float) $order->journalVoucher->items->sum('debit'), 2));
+        $this->assertEquals(4100.00, round((float) $order->journalVoucher->items->sum('credit'), 2));
+
+        // 4. Attempting to open Edit/Tap Bill on posted order is rejected
+        Livewire::test(TakeawayOrderManager::class)
+            ->call('openEditForm', $order->id)
+            ->assertSet('isFormOpen', false)
+            ->assertSet('editingOrderId', null);
+
+        $this->expectException(\InvalidArgumentException::class);
+        app(TakeawayOrderService::class)->saveDraftOrder([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'order_date' => date('Y-m-d'),
+        ], [[
+            'item_name' => 'Chicken Qorma',
+            'unit' => 'Kg',
+            'quantity' => 1,
+            'unit_price' => 2200,
+        ]], $this->user->id, $order);
+    }
+
+    public function test_posted_credit_order_after_payment_cannot_be_edited()
+    {
+        $this->actingAs($this->user);
+
+        $service = app(TakeawayOrderService::class);
+        $order = $service->createAndPostOrder([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'order_date' => date('Y-m-d'),
+            'payment_method' => 'Credit',
+        ], [[
+            'menu_item_id' => $this->qorma->id,
+            'item_name' => 'Chicken Qorma',
+            'unit' => 'Kg',
+            'quantity' => 1,
+            'unit_price' => 2200,
+        ]], $this->user->id);
+
+        $service->recordBalancePayment($order, [
+            'amount' => 1000,
+            'payment_method' => 'Cash',
+            'payment_date' => date('Y-m-d'),
+        ], $this->user->id);
+
+        $order->refresh();
+        $this->assertFalse($order->isEditable());
+
+        Livewire::test(TakeawayOrderManager::class)
+            ->assertDontSee('Edit/Tap Bill')
+            ->call('openEditForm', $order->id)
+            ->assertSet('isFormOpen', false);
+    }
 }

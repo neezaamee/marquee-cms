@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Models\Marquee;
 use App\Models\Vendor;
 use App\Models\VendorLedger;
+use App\Services\WhatsappService;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -141,6 +142,33 @@ class VendorLedgerView extends Component
 
             fclose($handle);
         }, 200, $headers);
+    }
+
+    public function sendWhatsapp()
+    {
+        $targetVendor = $this->vendor ?: (! empty($this->filterVendorId) ? Vendor::find((int) $this->filterVendorId) : null);
+        if (! $targetVendor) {
+            session()->flash('error', 'Please select a specific Service Provider first to send their ledger on WhatsApp.');
+            return;
+        }
+
+        try {
+            $result = app(WhatsappService::class)->sendVendorLedger(
+                $targetVendor,
+                $this->dateFrom ?: null,
+                $this->dateTo ?: null,
+                auth()->id()
+            );
+
+            if ($result['mode'] === 'cloud_api') {
+                session()->flash('success', "Ledger PDF sent to {$targetVendor->name} via WhatsApp Cloud API.");
+            } else {
+                $this->dispatch('open-whatsapp-window', url: $result['wa_url']);
+                session()->flash('success', 'WhatsApp share link generated with secure ledger PDF.');
+            }
+        } catch (\Throwable $e) {
+            session()->flash('error', 'WhatsApp Error: ' . $e->getMessage());
+        }
     }
 
     public function render()

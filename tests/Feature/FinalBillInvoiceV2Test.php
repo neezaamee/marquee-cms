@@ -316,4 +316,76 @@ class FinalBillInvoiceV2Test extends TestCase
         // Verify QR code image does NOT encode the verification URL
         $response->assertDontSee('VerifyInvoice');
     }
+
+    public function test_final_bill_invoice_v2_hides_zero_hall_charges_and_vendor_summary_line()
+    {
+        $vendor = \App\Models\Vendor::create([
+            'marquee_id' => $this->marquee->id,
+            'vendor_code' => 'VND-TST-01',
+            'name' => 'Royal Florists',
+            'vendor_type' => 'Decor',
+            'phone' => '03001112223',
+            'status' => 'active',
+        ]);
+
+        $vendorService = \App\Models\VendorService::create([
+            'marquee_id' => $this->marquee->id,
+            'vendor_id' => $vendor->id,
+            'service_code' => 'VS-TST-01',
+            'service_name' => 'Stage Floral Setup',
+            'default_price' => 75000,
+            'status' => 'active',
+        ]);
+
+        BookingFinalBill::create([
+            'booking_id' => $this->booking->id,
+            'guest_count' => 300,
+            'per_plate_price' => 1500,
+            'package_amount' => 450000,
+            'hall_charges' => 0,
+            'extra_charges' => 0,
+            'vendor_charges' => 75000,
+            'discount_amount' => 0,
+            'tax_amount' => 0,
+            'subtotal' => 450000,
+            'grand_total' => 475000, // 450,000 + 25,000 deposit
+            'created_by' => $this->owner->id,
+        ]);
+
+        \App\Models\VendorSale::create([
+            'marquee_id' => $this->marquee->id,
+            'branch_id' => $this->branch->id,
+            'vendor_id' => $vendor->id,
+            'vendor_service_id' => $vendorService->id,
+            'booking_id' => $this->booking->id,
+            'vendor_sale_number' => 'VS-2026-9001',
+            'sale_date' => now()->format('Y-m-d'),
+            'event_date' => now()->addDays(5)->format('Y-m-d'),
+            'quantity' => 1,
+            'unit' => 'Job',
+            'sale_amount' => 75000,
+            'commission_rate' => 10,
+            'commission_amount' => 7500,
+            'vendor_net_amount' => 67500,
+            'include_in_invoice' => true,
+            'status' => 'confirmed',
+        ]);
+
+        // Zero hall charges hidden; vendor service shown in itemized table (Stage Floral Setup)
+        // but NOT repeated as "Service Providers (Facilitated):" in totals on either V2 invoice or BookingView
+        $invoiceResponse = $this->actingAs($this->owner)
+            ->get(route('bookings.final-bill-v2', $this->booking->id));
+
+        $invoiceResponse->assertStatus(200)
+            ->assertDontSee('Venue Hall Charges & Facility Rent')
+            ->assertDontSee('Service Providers (Facilitated):')
+            ->assertSee('Stage Floral Setup')
+            ->assertSee('550,000.00'); // 475,000 + 75,000 included cleanly in Grand Total
+
+        $viewResponse = $this->actingAs($this->owner)
+            ->get(route('bookings.show', $this->booking->id));
+
+        $viewResponse->assertStatus(200)
+            ->assertDontSee('Service Providers (Facilitated):');
+    }
 }
